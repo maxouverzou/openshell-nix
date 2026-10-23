@@ -28,13 +28,21 @@
         );
     in
     {
+      packages = forEachSupportedSystem (
+        { pkgs, ... }:
+        {
+          default = pkgs.callPackage ./package.nix { };
+          openshell = pkgs.callPackage ./package.nix { };
+        }
+      );
+
       devShells = forEachSupportedSystem (
         { pkgs, system }:
         {
           default = pkgs.mkShellNoCC {
             # The Nix packages provided in the environment
             # Add any you need here
-            packages = with pkgs; [ self.formatter.${system} ];
+            packages = with pkgs; [ self.formatter.${system} self.packages.${system}.default ];
 
             # Set any environment variables for your dev shell
             env = { };
