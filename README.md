@@ -68,7 +68,49 @@ The artifacts must match the target architecture and OpenShell runtime interface
 Host artifacts must have usable runtime library paths; guest executables must
 run inside the guest without depending on the host's Nix store. The standalone
 `openshell-vm-init` package does not by itself provide a self-contained guest
-bundle. This flake does not yet assemble or validate the complete runtime bundle.
+bundle.
+
+### Experimental upstream bundle (Linux x86_64)
+
+This flake can assemble a bundle using the prebuilt libraries and static umoci
+from upstream's [vm-runtime release](https://github.com/NVIDIA/OpenShell/releases/tag/vm-runtime),
+plus locally built v0.1.5 helpers:
+
+```sh
+nix build .#openshell-vm-runtime-bundle --out-link result-vm-runtime
+nix build .#openshell-driver-vm-bundled --out-link result-vm-driver
+./result-vm-driver/bin/openshell-driver-vm --help
+```
+
+The original `openshell-driver-vm` package still requires an explicit bundle.
+The experimental packages are currently exposed only on `x86_64-linux`.
+They target Nix hosts, not standalone deployment to arbitrary Linux systems.
+
+`vm-runtime-bundle.nix` pins the archive by SHA-256, patches host library paths
+before compression, preserves host runtime references for garbage collection,
+and checks guest static linkage, architecture, decompression, provenance fields,
+and the driver's required libkrun symbols. Guest sandbox/init builds retain their
+Cargo tests; the supervisor remains a native host executable. The bundled driver
+also retains the bundle in its closure and supplies coreutils/e2fsprogs on PATH.
+
+**Compatibility warning:** upstream calls this a development release. The pinned
+archive's provenance records a build on 2026-09-21, libkrunfw commit
+`617938cf2ae9a3a0e5696d23a5d6252cd7a1ef4f`, Linux 6.12.109, and umoci v0.6.0.
+That firmware commit differs from the one pinned by OpenShell v0.1.5. Required
+symbols and successful builds are not proof of kernel enforcement or complete
+runtime compatibility. Keep this opt-in until VM boot and security tests pass.
+The archive's GitHub attestation was verified during initial packaging; the Nix
+build checks its content hash, not a fresh online attestation.
+
+The archive URL uses upstream's mutable `vm-runtime` tag. If upstream replaces
+the asset, the fixed hash deliberately fails rather than silently changing the
+runtime; preserve the original archive or use a binary cache for durability.
+
+This embedded bundle is not a bootstrap root filesystem. Running a VM still
+requires a trusted bootstrap image configured via `bootstrap_image` or
+`default_image`, KVM access on Linux, and the normal gateway/driver configuration.
+A real boot, workload lifecycle, bind-mount, and enforcement test is needed in
+addition to the build-time checks.
 
 ## Development shell
 

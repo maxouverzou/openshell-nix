@@ -46,8 +46,8 @@ rustPlatform.buildRustPackage ({
   nativeBuildInputs = [ pkg-config cmake protobuf ];
   # The gateway links openshell-server (and its Z3-based policy prover).
   buildInputs = [ openssl zlib ] ++ lib.optional (cargoPackage == "openshell-gateway") z3;
-  # CLI integration tests also use openshell-server.
-  checkInputs = [ z3 ];
+  # Only CLI/gateway tests link openshell-server and its Z3 policy prover.
+  checkInputs = lib.optional (builtins.elem cargoPackage [ "openshell-cli" "openshell-gateway" ]) z3;
   nativeCheckInputs = [ git openssh ];
   preCheck = ''
     export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
@@ -91,7 +91,10 @@ rustPlatform.buildRustPackage ({
 } // lib.optionalAttrs (cargoPackage == "openshell-sandbox") {
   # Isolate the closed-FD probe from concurrent tests and broker threads,
   # while preserving its strict EBADF assertion and seccomp mediation.
-  patches = [ ./patches/sandbox-closed-socket-test.patch ];
+  patches = [
+    ./patches/sandbox-closed-socket-test.patch
+    ./patches/sandbox-musl-tests.patch
+  ];
 
   # These executable paths occur only in test code. Keep production sandbox
   # paths and policy fixtures unchanged, and do not rely on the tests' PATH:

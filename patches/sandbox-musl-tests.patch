@@ -1,0 +1,40 @@
+diff --git a/crates/openshell-sandbox/src/linux/child_seccomp.rs b/crates/openshell-sandbox/src/linux/child_seccomp.rs
+--- a/crates/openshell-sandbox/src/linux/child_seccomp.rs
++++ b/crates/openshell-sandbox/src/linux/child_seccomp.rs
+@@ -514,7 +514,7 @@
+             if unsafe {
+                 libc::ioctl(
+                     libc::STDIN_FILENO,
+-                    libc::c_ulong::from(FIOSETOWN_REQUEST),
++                    FIOSETOWN_REQUEST as _,
+                     &raw mut owner,
+                 )
+             } != -1
+diff --git a/crates/openshell-sandbox/src/network_broker.rs b/crates/openshell-sandbox/src/network_broker.rs
+--- a/crates/openshell-sandbox/src/network_broker.rs
++++ b/crates/openshell-sandbox/src/network_broker.rs
+@@ -3136,15 +3136,15 @@
+                 };
+                 // Any non-empty control buffer is refused.
+                 let mut control = [0_u8; 32];
+-                let header = libc::msghdr {
+-                    msg_name: native.as_ptr().cast_mut().cast(),
+-                    msg_namelen: native.len(),
+-                    msg_iov: &raw mut iov,
+-                    msg_iovlen: 1,
+-                    msg_control: control.as_mut_ptr().cast(),
+-                    msg_controllen: control.len(),
+-                    msg_flags: 0,
+-                };
++                // SAFETY: an all-zero msghdr is valid; initialize public fields
++                // individually to accommodate musl's private padding fields.
++                let mut header: libc::msghdr = unsafe { std::mem::zeroed() };
++                header.msg_name = native.as_ptr().cast_mut().cast();
++                header.msg_namelen = native.len();
++                header.msg_iov = &raw mut iov;
++                header.msg_iovlen = 1;
++                header.msg_control = control.as_mut_ptr().cast();
++                header.msg_controllen = control.len() as _;
+                 // SAFETY: the header references live local buffers for the call.
+                 let sent = unsafe { libc::sendmsg(socket.as_raw_fd(), &raw const header, 0) };
+                 (sent < 0)
