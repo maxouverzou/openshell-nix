@@ -114,5 +114,11 @@ addition to the build-time checks.
 
 ## Development shell
 
-The development shell includes the CLI. Entering it (including through direnv)
-may build the CLI if it is not already available.
+The development shell includes the Nix formatter, but not OpenShell itself, so
+entering it (including through direnv) does not trigger an OpenShell build.
+Build or run the CLI explicitly when needed:
+
+```sh
+nix build .#openshell
+nix run .#openshell -- --help
+```
