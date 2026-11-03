@@ -1,6 +1,7 @@
 { lib
 , rustPlatform
 , fetchFromGitHub
+, applyPatches
 , pkg-config
 , cmake
 , openssl
@@ -21,16 +22,29 @@
 , needsVmRuntime ? cargoPackage == "openshell-driver-vm"
 }:
 let
-  src = fetchFromGitHub {
+  version = "0.1.5";
+  upstreamSrc = fetchFromGitHub {
     owner = "NVIDIA";
     repo = "OpenShell";
-    rev = "v0.1.5";
+    rev = "v${version}";
     hash = "sha256-tCZX9SXuXS6BJEeZYSFXw566/Lie+RZHVM+P4Iu442k=";
+  };
+  # Release archives retain the workspace's placeholder version. Stamp both
+  # manifests before vendoring so --frozen sees a consistent lockfile, binaries
+  # report the release, and trusted runtime images default to :0.1.5, not :dev.
+  # In this pin every lockfile package at 0.0.0 is a local workspace member;
+  # external dependency versions and checksums are left unchanged.
+  src = applyPatches {
+    name = "openshell-${version}-source";
+    src = upstreamSrc;
+    postPatch = ''
+      substituteInPlace Cargo.toml Cargo.lock \
+        --replace-fail 'version = "0.0.0"' 'version = "${version}"'
+    '';
   };
 in
 rustPlatform.buildRustPackage ({
-  inherit pname;
-  version = "0.1.5";
+  inherit pname version;
 
   inherit src;
 

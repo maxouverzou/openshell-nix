@@ -98,6 +98,19 @@
         }
       );
 
+      checks.x86_64-linux =
+        let
+          pkgs = import inputs.nixpkgs { system = "x86_64-linux"; };
+          packages = self.packages.x86_64-linux;
+        in
+        {
+          release-identity = pkgs.runCommand "openshell-release-identity" { } ''
+            test "$(${packages.openshell}/bin/openshell --version)" = 'openshell 0.1.5'
+            test "$(${packages.openshell-gateway}/bin/openshell-gateway --version)" = 'openshell-gateway 0.1.5'
+            touch "$out"
+          '';
+        };
+
       devShells = forEachSupportedSystem (
         { pkgs, system }:
         {
