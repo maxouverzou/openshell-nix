@@ -28,17 +28,25 @@
         );
     in
     {
+      nixosModules.openshell = import ./modules/openshell.nix;
+      nixosModules.default = self.nixosModules.openshell;
+
       packages = forEachSupportedSystem (
         { pkgs, ... }:
         let
           cli = pkgs.callPackage ./package.nix { };
-          guestComponent = cargoPackage: pname: extra: pkgs.pkgsStatic.callPackage ./package.nix ({
-            inherit cargoPackage pname;
-            needsVmRuntime = false;
-            # libclang is loaded by build-time bindgen, not by the guest.
-            libclang = pkgs.buildPackages.libclang;
-            coreutils = pkgs.buildPackages.coreutils;
-          } // extra);
+          guestComponent =
+            cargoPackage: pname: extra:
+            pkgs.pkgsStatic.callPackage ./package.nix (
+              {
+                inherit cargoPackage pname;
+                needsVmRuntime = false;
+                # libclang is loaded by build-time bindgen, not by the guest.
+                libclang = pkgs.buildPackages.libclang;
+                coreutils = pkgs.buildPackages.coreutils;
+              }
+              // extra
+            );
           vmRuntimeBundle = pkgs.callPackage ./vm-runtime-bundle.nix {
             openshellSandboxGuest = guestComponent "openshell-sandbox" "openshell-sandbox" { };
             openshellVmInitGuest = guestComponent "openshell-driver-vm" "openshell-vm-init" {
@@ -46,11 +54,13 @@
             };
             openshellSupervisor = mkComponent "openshell-supervisor" "OpenShell policy and workload supervisor";
           };
-          mkComponent = name: description: cli.override {
-            cargoPackage = name;
-            pname = name;
-            inherit description;
-          };
+          mkComponent =
+            name: description:
+            cli.override {
+              cargoPackage = name;
+              pname = name;
+              inherit description;
+            };
         in
         {
           default = cli;
@@ -72,29 +82,37 @@
           openshell-sandbox = mkComponent "openshell-sandbox" "OpenShell sandbox isolation runtime";
           openshell-driver-kubernetes-secrets = mkComponent "openshell-driver-kubernetes-secrets" "OpenShell Kubernetes Secrets credential driver";
           openshell-driver-vault = mkComponent "openshell-driver-vault" "OpenShell Vault credential driver";
-        } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+        }
+        // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           openshell-vm-runtime-bundle = vmRuntimeBundle;
-          openshell-driver-vm-bundled = (cli.override {
-            cargoPackage = "openshell-driver-vm";
-            pname = "openshell-driver-vm";
-            vmRuntimeCompressedDir = vmRuntimeBundle;
-          }).overrideAttrs (old: {
-            nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.makeWrapper ];
-            nativeCheckInputs = old.nativeCheckInputs ++ [ pkgs.e2fsprogs ];
-            postPatch = (old.postPatch or "") + ''
-              # Copy-control fixtures clear PATH, but their sleep/cp still
-              # need to resolve inside the Nix build sandbox.
-              substituteInPlace crates/openshell-driver-vm/tests/image_preparation.rs \
-                --replace-fail '/usr/bin:/bin' '${pkgs.coreutils}/bin'
-            '';
-            postInstall = (old.postInstall or "") + ''
-              # Preserve references hidden inside the embedded compressed runtime.
-              mkdir -p "$out/nix-support"
-              echo ${vmRuntimeBundle} > "$out/nix-support/vm-runtime-bundle"
-              wrapProgram "$out/bin/openshell-driver-vm" \
-                --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.e2fsprogs pkgs.coreutils ]}
-            '';
-          });
+          openshell-driver-vm-bundled =
+            (cli.override {
+              cargoPackage = "openshell-driver-vm";
+              pname = "openshell-driver-vm";
+              vmRuntimeCompressedDir = vmRuntimeBundle;
+            }).overrideAttrs
+              (old: {
+                nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.makeWrapper ];
+                nativeCheckInputs = old.nativeCheckInputs ++ [ pkgs.e2fsprogs ];
+                postPatch = (old.postPatch or "") + ''
+                  # Copy-control fixtures clear PATH, but their sleep/cp still
+                  # need to resolve inside the Nix build sandbox.
+                  substituteInPlace crates/openshell-driver-vm/tests/image_preparation.rs \
+                    --replace-fail '/usr/bin:/bin' '${pkgs.coreutils}/bin'
+                '';
+                postInstall = (old.postInstall or "") + ''
+                  # Preserve references hidden inside the embedded compressed runtime.
+                  mkdir -p "$out/nix-support"
+                  echo ${vmRuntimeBundle} > "$out/nix-support/vm-runtime-bundle"
+                  wrapProgram "$out/bin/openshell-driver-vm" \
+                    --prefix PATH : ${
+                      pkgs.lib.makeBinPath [
+                        pkgs.e2fsprogs
+                        pkgs.coreutils
+                      ]
+                    }
+                '';
+              });
         }
       );
 
@@ -104,6 +122,15 @@
           packages = self.packages.x86_64-linux;
         in
         {
+          openshell-podman = import ./tests/openshell-podman.nix {
+            inherit pkgs;
+            openshellModule = self.nixosModules.default;
+            inherit (packages) openshell openshell-gateway;
+          };
+          openshell-module-options = import ./tests/openshell-module-options.nix {
+            inherit pkgs;
+            openshellModule = self.nixosModules.default;
+          };
           release-identity = pkgs.runCommand "openshell-release-identity" { } ''
             test "$(${packages.openshell}/bin/openshell --version)" = 'openshell 0.1.5'
             test "$(${packages.openshell-gateway}/bin/openshell-gateway --version)" = 'openshell-gateway 0.1.5'

@@ -33,11 +33,187 @@ shared by Nix, but separate component derivations do not share compiled Cargo
 artifacts. The gateway has Z3 as a build/runtime dependency, not just a test input.
 Checks remain enabled and select the same Cargo package as the build.
 
-These are Linux binary packages, not NixOS service modules or container/guest
-images. Docker, Podman, Kubernetes, credentials, and gateway configuration must
-be provided separately. Installing a supervisor or sandbox binary on the host
-does not automatically install it into a sandbox image. `openshell-server` is a
-library used by the gateway, not a separate service executable.
+These are Linux binary packages, not container/guest images. Installing a
+supervisor or sandbox binary on the host does not automatically install it into
+a sandbox image. `openshell-server` is a library used by the gateway, not a
+separate service executable. Packages alone do not configure a working host;
+the optional NixOS module below manages the native gateway/Podman setup.
+
+## NixOS module
+
+`nixosModules.default` (also exported as `nixosModules.openshell`) runs named
+native OpenShell gateways, each for one existing normal user with rootless
+Podman. It is opt-in and does not enable Podman merely because the module is
+imported.
+
+Add the input to your flake and the module to your existing host's module list:
+
+```nix
+# In your flake inputs:
+inputs.openshell-nix.url = "github:maxouverzou/openshell-nix";
+
+# In your nixpkgs.lib.nixosSystem call:
+modules = [
+  inputs.openshell-nix.nixosModules.default
+  ./configuration.nix
+];
+```
+
+In `configuration.nix` (replace `alice` with your account):
+
+```nix
+{
+  virtualisation.podman.enable = true;
+  users.users.alice.isNormalUser = true;
+  users.users.bob.isNormalUser = true;
+
+  services.openshell.gateways = {
+    personal = {
+      user = "alice";
+      enrollment.enable = true;
+      # port defaults to 17670
+    };
+    experiments = {
+      user = "bob";
+      port = 17671;
+      enrollment.enable = true;
+    };
+  };
+}
+```
+
+Each named instance installs its configured CLI, enables lingering for its owner,
+and starts `openshell-<name>-gateway.service` after that user's Podman API. The
+preload unit deliberately uses the owner's normal Podman XDG configuration and
+storage so images are visible through that same API; only gateway XDG
+config/state/data and TLS/JWT identity are isolated under
+`~/.local/state/openshell-instances/<name>/`; the regular CLI remains in the normal
+XDG directories. Names are stable identities. Set `enrollment.enable = true` to
+opt in to bounded, owner-user CLI enrollment from the gateway's runtime-generated
+mTLS identity; it does not add/select a gateway or modify `active_gateway`. With
+enrollment disabled (the default), no system registration metadata is installed.
+The gateway defaults to authenticated TLS at **`https://127.0.0.1:17670`**,
+selects Podman explicitly, and pins the trusted v0.1.5 sandbox/supervisor images
+by digest. It does not open firewall
+ports or change unrelated rootful Podman/Docker services. Only the selected user
+runs this gateway; the module does not create an account or grant shared access.
+
+After rebuilding NixOS, run these commands **as the selected user**, not root:
+
+```sh
+# Also useful on first activation, before the next login/reboot:
+systemctl --user daemon-reload
+systemctl --user start openshell-personal-gateway
+systemctl --user status openshell-personal-gateway
+
+# With enrollment enabled as above, target the automatic registration explicitly:
+openshell --gateway personal status --output json
+
+# Optional smoke workload; no model-provider credentials needed.
+openshell --gateway personal sandbox create --name smoke --from docker.io/library/alpine:3.22.2 \
+  --detach -- /bin/sh -c 'sleep 600'
+openshell --gateway personal sandbox exec smoke --no-tty -- id
+openshell --gateway personal sandbox delete smoke
+```
+
+Without preloaded images, sandbox creation needs registry access. Provider
+credentials, policies and workload lifecycle remain operator-managed; no API
+keys or private keys belong in Nix configuration or the Nix store.
+
+### Module options and operational limits
+
+Options below are under `services.openshell.gateways.<name>`. Their declarations,
+types and descriptions are in [`modules/openshell.nix`](modules/openshell.nix).
+
+| Option | Purpose |
+| --- | --- |
+| `enable` | Enable this instance; defaults to `true`. |
+| `user` | Required existing normal, non-root account owning the gateway and Podman store. |
+| `port` | Loopback TLS port; defaults to `17670`. |
+| `package` | CLI package; defaults to this repository's recipe using the host's Nixpkgs. |
+| `gatewayPackage` | Matching native gateway package. |
+| `settings` | Nonsecret upstream schema-v2 TOML overrides; managed topology cannot be overridden. |
+| `imageArchives` | Optional archives to preload into the owner's normal Podman store. |
+| `enrollment.enable` | Automatically register/provision the owner's CLI; defaults to `false`. |
+
+An empty `services.openshell.gateways` set does nothing. Enabled names must be safe and ports and users must be unique; users
+must be existing normal non-root accounts. Each enabled Podman store owner must
+be distinct. Ports default to 17670 (choose another if a local service collides).
+Legacy singleton options are removed with no alias, migration or legacy-state
+deletion. Enrollment is opt-in, targets the named alias, and never writes
+`active_gateway`. Existing conflicting user metadata/bundles and modified managed
+credentials are safely refused; a valid managed bundle refreshes when source hashes
+change, preserving private ownership/modes. Disabling an instance removes its
+managed metadata/units but retains TLS/JWT/database/client credentials and
+workloads for re-enable. This supports only local loopback TLS gateways using
+rootless Podman; VM and Kubernetes backends are not yet supported. The
+`openshell-module-options` check forces NixOS evaluation
+and tests assertions, defaults, disabled instances and enrollment metadata.
+
+For example, set
+`services.openshell.gateways.personal.settings.openshell.drivers.podman.default_image` to a desired
+workload image. The module supports **Podman, loopback binding and TLS only**;
+configuration assertions reject other backends, plaintext and explicit socket
+paths. Socket discovery uses the selected user's runtime directory, so no fixed
+UID is required. It relies on NixOS's existing Podman/subordinate-ID setup.
+
+For offline operation, supply `imageArchives` and override image references in
+`settings` to the exact versioned names/tags preserved by those archives. Do not
+assume a Docker archive preserves registry digest lookup after loading. The
+[integration test](tests/podman-node.nix) demonstrates this arrangement with
+[fixed-output image fetches](tests/images.nix). Images are reloaded after reboot;
+there is no automatic image, identity or workload deletion when disabling the
+module. Publisher-signature verification is not provided.
+
+Instance state, configuration, gateway caches and TLS/JWT identity live under
+`~/.local/state/openshell-instances/<name>`. Client enrollment remains under
+`~/.config/openshell`, and rootless container storage uses the owner's normal
+Podman storage directory.
+Back up database, encryption key, TLS/JWT identity and relevant volumes together.
+Nix generation rollback does **not** roll back database state. Do not delete or
+regenerate partial identity state to work around a failed service. Inspect logs
+with `journalctl --user -u openshell-personal-gateway -u openshell-personal-enrollment -u openshell-personal-images -u podman`.
+
+To select a default yourself, run `openshell gateway select personal`. Enrollment
+never selects it for you. Conflicting or modified credentials cause the enrollment
+unit to fail without stopping the gateway. Interrupted credential transactions
+with staging/backup directories are refused for manual inspection rather than
+automatically repaired or overwritten.
+
+The module is runtime-tested on **x86_64 Linux with this repository's Nixpkgs
+pin**. Other host pins, architectures and kernel configurations need validation.
+OpenShell requires cgroups v2, usable rootless namespaces, Landlock ABI 3+ and
+seccomp user-notification support; kernel version alone is not proof of support.
+Docker, Kubernetes, VM, GPU, remote exposure and automatic workload restart are
+outside this module's supported scope. Changing the selected user does not
+migrate the previous user's state. Package overrides must retain matching
+CLI/gateway/runtime-image versions.
+
+## Disposable NixOS validation
+
+An experimental `x86_64-linux` VM test exercises a native gateway with rootless
+Podman through the public NixOS module above. Test-only images, policies and
+network fixtures remain in the test host; running the test does not configure
+the machine running it.
+
+```sh
+# path:. also includes newly created, not-yet-tracked test files.
+nix build path:.#checks.x86_64-linux.release-identity -L
+nix build path:.#checks.x86_64-linux.openshell-podman -L
+```
+
+The VM runs without external networking or provider credentials. Runtime images
+are fetched at build time from immutable release digests and loaded into the
+selected user's Podman store. Image content is pinned; publisher signatures are
+not independently verified by this test. Running the VM test requires Linux KVM
+access and a Nix builder advertising `kvm` and `nixos-test`.
+
+The VM suite also verifies that personal enrollment preserves a pre-existing
+user-selected independent gateway, and that enrollment refuses conflicting user
+metadata or credential bundles without changing them. See [the test guide](docs/testing-openshell.md)
+for scenario details, validation results, and remaining limitations. The [setup research](docs/research/openshell-nixos-setup.md)
+explains the architecture and automation boundaries. A passing package-version
+check alone does not establish working sandbox execution or security enforcement.
 
 ## MicroVM runtime bundle
 

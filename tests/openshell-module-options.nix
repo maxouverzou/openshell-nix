@@ -1,0 +1,153 @@
+{ pkgs, openshellModule }:
+let
+  lib = pkgs.lib;
+  evalConfig = pkgs.path + "/nixos/lib/eval-config.nix";
+  base = {
+    imports = [ openshellModule ];
+    virtualisation.podman.enable = true;
+    fileSystems."/" = {
+      device = "nodev";
+      fsType = "tmpfs";
+    };
+    boot.loader.grub.devices = [ "nodev" ];
+    system.stateVersion = "24.11";
+    users.users.alice = {
+      isNormalUser = true;
+      uid = 1000;
+    };
+    users.users.bob = {
+      isNormalUser = true;
+      uid = 1001;
+    };
+  };
+  eval =
+    extra:
+    import evalConfig {
+      system = "x86_64-linux";
+      modules = [
+        base
+        extra
+      ];
+    };
+  force = system: builtins.deepSeq system.config.system.build.toplevel.drvPath true;
+  accepted = extra: (builtins.tryEval (force (eval extra))).success;
+  rejected = extra: !(builtins.tryEval (force (eval extra))).success;
+  noGateways = eval { };
+  one = eval { services.openshell.gateways.alpha.user = "alice"; };
+  disabled = eval {
+    services.openshell.gateways.alpha = {
+      user = "missing";
+      enable = false;
+    };
+  };
+  noEnrollment = eval {
+    services.openshell.gateways.alpha = {
+      user = "alice";
+      enrollment.enable = false;
+    };
+  };
+  valid =
+    builtins.deepSeq noGateways.config.system.build.toplevel.drvPath true
+    && builtins.attrNames noGateways.config.systemd.user.services == [ ]
+    && !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" noGateways.config.environment.etc)
+    && one.config.services.openshell.gateways.alpha.port == 17670
+    && builtins.hasAttr "openshell-alpha-gateway" one.config.systemd.user.services
+    && !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" noEnrollment.config.environment.etc)
+    && !(builtins.hasAttr "openshell-alpha-enrollment" noEnrollment.config.systemd.user.services)
+    && builtins.attrNames disabled.config.systemd.user.services == [ ]
+    && !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" disabled.config.environment.etc)
+    && accepted {
+      services.openshell.gateways = {
+        alpha = {
+          user = "alice";
+          port = 17670;
+        };
+        beta = {
+          user = "bob";
+          port = 17671;
+        };
+      };
+    }
+    && rejected {
+      services.openshell.gateways = {
+        alpha = {
+          user = "alice";
+          port = 17670;
+        };
+        beta = {
+          user = "bob";
+          port = 17670;
+        };
+      };
+    }
+    && rejected {
+      services.openshell.gateways = {
+        alpha = {
+          user = "alice";
+          port = 17670;
+        };
+        beta = {
+          user = "alice";
+          port = 17671;
+        };
+      };
+    }
+    && rejected { services.openshell.gateways.alpha.user = "root"; }
+    && rejected { services.openshell.gateways.alpha.user = "missing"; };
+in
+assert builtins.deepSeq noGateways.config.system.build.toplevel.drvPath true;
+assert
+  builtins.filter (name: lib.hasPrefix "openshell-" name) (
+    builtins.attrNames noGateways.config.systemd.user.services
+  ) == [ ];
+assert
+  !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" noGateways.config.environment.etc);
+assert one.config.services.openshell.gateways.alpha.port == 17670;
+assert builtins.hasAttr "openshell-alpha-gateway" one.config.systemd.user.services;
+assert
+  !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" noEnrollment.config.environment.etc);
+assert !(builtins.hasAttr "openshell-alpha-enrollment" noEnrollment.config.systemd.user.services);
+assert
+  builtins.filter (name: lib.hasPrefix "openshell-" name) (
+    builtins.attrNames disabled.config.systemd.user.services
+  ) == [ ];
+assert !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" disabled.config.environment.etc);
+assert accepted {
+  services.openshell.gateways = {
+    alpha = {
+      user = "alice";
+      port = 17670;
+    };
+    beta = {
+      user = "bob";
+      port = 17671;
+    };
+  };
+};
+assert rejected {
+  services.openshell.gateways = {
+    alpha = {
+      user = "alice";
+      port = 17670;
+    };
+    beta = {
+      user = "bob";
+      port = 17670;
+    };
+  };
+};
+assert rejected {
+  services.openshell.gateways = {
+    alpha = {
+      user = "alice";
+      port = 17670;
+    };
+    beta = {
+      user = "alice";
+      port = 17671;
+    };
+  };
+};
+assert rejected { services.openshell.gateways.alpha.user = "root"; };
+assert rejected { services.openshell.gateways.alpha.user = "missing"; };
+pkgs.runCommand "openshell-module-options" { } "touch $out"
