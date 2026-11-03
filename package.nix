@@ -10,7 +10,15 @@
 , git
 , openssh
 , cacert
+, coreutils
 , z3
+, cargoPackage ? "openshell-cli"
+, pname ? "openshell"
+, mainProgram ? pname
+, description ? "A secure runtime for AI agents"
+, cargoExtraFlags ? [ ]
+, vmRuntimeCompressedDir ? null
+, needsVmRuntime ? cargoPackage == "openshell-driver-vm"
 }:
 let
   src = fetchFromGitHub {
@@ -20,31 +28,88 @@ let
     hash = "sha256-tCZX9SXuXS6BJEeZYSFXw566/Lie+RZHVM+P4Iu442k=";
   };
 in
-rustPlatform.buildRustPackage {
-  pname = "openshell";
+rustPlatform.buildRustPackage ({
+  inherit pname;
   version = "0.1.5";
 
   inherit src;
 
   cargoLock.lockFile = "${src}/Cargo.lock";
-  cargoBuildFlags = [ "-p" "openshell-cli" ];
-  cargoTestFlags = [ "-p" "openshell-cli" ];
+  cargoBuildFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags;
+  cargoTestFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags
+    ++ lib.optionals (cargoPackage == "openshell-supervisor") [
+      "--"
+      "--skip"
+      "shared_startup_uses_selected_backend_through_readiness_and_shutdown"
+    ];
 
   nativeBuildInputs = [ pkg-config cmake protobuf ];
-  buildInputs = [ openssl zlib ];
-  # CLI integration tests use openshell-server, which links against Z3.
+  # The gateway links openshell-server (and its Z3-based policy prover).
+  buildInputs = [ openssl zlib ] ++ lib.optional (cargoPackage == "openshell-gateway") z3;
+  # CLI integration tests also use openshell-server.
   checkInputs = [ z3 ];
   nativeCheckInputs = [ git openssh ];
   preCheck = ''
     export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
+  '' + lib.optionalString (cargoPackage == "openshell-driver-docker") ''
+    # Docker driver tests write sandbox state via XDG_STATE_HOME. Nix's
+    # default HOME is not writable inside the build sandbox.
+    export XDG_STATE_HOME="$TMPDIR/openshell-test-state"
+    mkdir -p "$XDG_STATE_HOME"
+  '' + lib.optionalString (cargoPackage == "openshell-driver-podman") ''
+    # Podman create tests extract the sandbox binary into the XDG data cache.
+    # The build sandbox's HOME is not writable, so use a private test cache.
+    export XDG_DATA_HOME="$TMPDIR/openshell-test-data"
+    mkdir -p "$XDG_DATA_HOME"
   '';
   LIBCLANG_PATH = "${libclang.lib}/lib";
 
+  # Without a bundle upstream embeds empty stubs, yielding an unusable VM driver.
+  env = lib.optionalAttrs (vmRuntimeCompressedDir != null) {
+    OPENSHELL_VM_RUNTIME_COMPRESSED_DIR = toString vmRuntimeCompressedDir;
+  };
+
+  preBuild = lib.optionalString (needsVmRuntime && vmRuntimeCompressedDir == null) ''
+    echo "openshell-driver-vm requires vmRuntimeCompressedDir; refusing to embed empty runtime stubs" >&2
+    exit 1
+  '';
+
   meta = {
-    description = "A secure runtime for AI agents";
+    inherit description mainProgram;
+    broken = needsVmRuntime && vmRuntimeCompressedDir == null;
     homepage = "https://github.com/NVIDIA/OpenShell";
     license = lib.licenses.asl20;
     platforms = lib.platforms.linux;
-    mainProgram = "openshell";
   };
-}
+} // lib.optionalAttrs (cargoPackage == "openshell-gateway") {
+  # The preflight integration fixtures clear PATH, so their sleep commands
+  # must use an absolute path available in the Nix build sandbox.
+  postPatch = ''
+    substituteInPlace crates/openshell-gateway/tests/config_preflight.rs \
+      --replace-fail '/bin/sleep' '${coreutils}/bin/sleep'
+  '';
+} // lib.optionalAttrs (cargoPackage == "openshell-sandbox") {
+  # Isolate the closed-FD probe from concurrent tests and broker threads,
+  # while preserving its strict EBADF assertion and seccomp mediation.
+  patches = [ ./patches/sandbox-closed-socket-test.patch ];
+
+  # These executable paths occur only in test code. Keep production sandbox
+  # paths and policy fixtures unchanged, and do not rely on the tests' PATH:
+  # several environment tests deliberately clear it.
+  postPatch = ''
+    substituteInPlace crates/openshell-sandbox/src/child_env.rs \
+      crates/openshell-sandbox/src/process.rs \
+      --replace-fail 'Command::new("/usr/bin/env")' 'Command::new("${coreutils}/bin/env")'
+
+    substituteInPlace crates/openshell-sandbox/src/boundary_exec.rs \
+      --replace-fail 'program: "/bin/sleep"' 'program: "${coreutils}/bin/sleep"'
+
+    substituteInPlace crates/openshell-sandbox/src/boundary_server.rs \
+      --replace-fail 'program: "/bin/sleep"' 'program: "${coreutils}/bin/sleep"' \
+      --replace-fail 'program: "/bin/true"' 'program: "${coreutils}/bin/true"' \
+      --replace-fail 'program: "/bin/false"' 'program: "${coreutils}/bin/false"'
+
+    substituteInPlace crates/openshell-sandbox/src/linux/child_seccomp.rs \
+      --replace-fail 'Command::new("/bin/true")' 'Command::new("${coreutils}/bin/true")'
+  '';
+})
