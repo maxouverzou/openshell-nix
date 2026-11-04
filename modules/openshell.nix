@@ -207,6 +207,23 @@ let
           exec ${pkgs.python3}/bin/python ${./enroll-gateway.py} ${lib.escapeShellArg name} ${toString g.port} "$HOME/.local/state/openshell-instances/${name}/tls" ${g.package}/bin/openshell
         '';
       };
+      # Explicit system-manager hook for secret provisioners. It is deliberately
+      # not boot-activated: the provisioner must call it after publishing files.
+      systemd.services."${base}-providers-refresh" = lib.mkIf hasProviders {
+        description = "Refresh OpenShell providers for ${name} after credential provisioning";
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          User = g.user;
+          TimeoutStartSec = 0;
+        };
+        script = ''
+          uid="$(${pkgs.coreutils}/bin/id -u)"
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          exec ${pkgs.systemd}/bin/systemctl --user restart ${base}-providers.service
+        '';
+      };
       systemd.user.services."${base}-providers" = lib.mkIf hasProviders {
         description = "Reconcile OpenShell providers for ${name}";
         wantedBy = [ "default.target" ];
@@ -369,6 +386,9 @@ in
     environment.systemPackages = lib.concatMap (
       n: (mkGateway n cfg.gateways.${n}).environment.systemPackages
     ) enabledNames;
+    systemd.services = lib.mkMerge (
+      map (n: (mkGateway n cfg.gateways.${n}).systemd.services) enabledNames
+    );
     systemd.user.services = lib.mkMerge (
       map (n: (mkGateway n cfg.gateways.${n}).systemd.user.services) enabledNames
     );

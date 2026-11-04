@@ -224,15 +224,63 @@ requires authenticated status at the configured loopback HTTPS endpoint, ignores
 inherited OpenShell endpoint/insecure overrides, and selects the default workspace
 explicitly without changing active gateway selection. The package override must
 include this repository's `--credential-file` CLI patch. Provisioning by a system
-service cannot be ordered directly with `After=` in a user service: arrange a
-system-to-user handoff after secret provisioning, or retry as the owner once files
-exist. Missing/unreadable/empty files fail the unit; failures are not silently
-skipped. Following provisioning, a configuration change, or credential rotation,
+service cannot be ordered directly with `After=` in a user service. The user
+unit still starts at login/linger boot, so it can fail if secrets aren't ready;
+the provisioner must subsequently trigger the system-to-user handoff below.
+Missing/unreadable/empty files fail visibly. Manual recovery remains available:
 run `systemctl --user start openshell-personal-providers.service` as the owner.
 Every successful invocation refreshes declared credentials because they cannot be
 safely compared. The oneshot does not restart the gateway or workloads, and
 existing sandboxes may need a separately planned reconnect/recreation to pick up
 changes. Unit configuration changes do not automatically restart it.
+
+#### Automatic refresh via a provisioner hook
+
+For every enabled gateway with providers or profiles the module exposes the
+system unit `openshell-<gateway>-providers-refresh.service`. It runs as the
+owner, connects to that user's lingering systemd manager and **waits** for the
+user provider reconciliation to finish. It is not enabled at boot by default
+and does not watch files. A provisioner must publish all files first and then
+run `systemctl restart openshell-personal-providers-refresh.service`; propagate
+its failure and retry after correcting provisioning. Use `restart`, not `start`:
+the system unit remains active after success for NixOS activation hooks. The
+user manager must already be running (`user@UID.service`, linger is enabled by
+this module); if it isn't, the hook fails rather than starting with missing
+secrets. Serialize provisioning and hook calls: systemd can coalesce simultaneous
+restart jobs, so publish the complete generation before triggering, and do not
+publish the next generation until the previous hook completes. The reconciler's
+existing lock serializes actual reconciliations, including manual invocations.
+No timestamp or credential hash is used to infer what was applied.
+
+For example, with sops-nix (replace name, owner and UID with your host's values):
+
+```nix
+sops.secrets.openshell-openai = {
+  owner = "alice";
+  restartUnits = [ "openshell-personal-providers-refresh.service" ];
+};
+# Arm the hook on boot, after the user's manager and systemd-based sops install.
+# For activation-script sops, provisioning occurs before normal boot units.
+systemd.services.openshell-personal-providers-refresh = {
+  wantedBy = [ "multi-user.target" ];
+  after = [ "user@1000.service" "sops-install-secrets.service" ];
+  requires = [ "user@1000.service" ];
+};
+```
+
+Ensure the secret is readable by the owner and all provider files are ready
+before the hook starts; adjust ordering for the actual provisioner. After the
+first deployment, explicitly start the system hook once if it wasn't started by
+the switch; inspect both system and user unit status. sops-nix `restartUnits`
+is a NixOS activation integration, not a general watcher of arbitrary edits:
+verify its behavior against your pinned sops-nix and NixOS versions. In
+particular the pinned NixOS activation-script restart-list interface warns it
+is deprecated for removal in 26.11. If a hook fails and is inactive, re-arm it
+with a successful explicit restart after fixing the source; do not assume an
+inactive unit is restarted by a later activation. An external manager that
+rotates outside NixOS activation must invoke the hook itself. Atomic symlink
+replacement is supported because the file is opened afresh on reconciliation;
+no `systemd.path` target watch is claimed to track symlink generations.
 
 An existing same-name provider is never taken over without `adopt = true`; even
 then type and credential/config key sets must match. Managed identities and key
