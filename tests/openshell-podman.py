@@ -4,6 +4,8 @@ import shlex
 
 machine.start(allow_reboot=True)
 machine.wait_for_unit("user@1000.service")
+machine.succeed("test -r /etc/openshell/gateways/personal/policies/export-test.yaml")
+machine.succeed("grep -q '/bin' /etc/openshell/gateways/personal/policies/export-test.yaml")
 
 
 def user(command):
@@ -373,7 +375,7 @@ try:
         )
         machine.succeed(
             user(
-                "openshell --gateway personal sandbox create --name isolated --from localhost/openshell-fixture:1 --policy /etc/openshell-test-policy.yaml --detach -- /bin/sh -c 'sleep 86400'"
+                "openshell --gateway personal sandbox create --name isolated --from localhost/openshell-fixture:1 --policy /etc/openshell/gateways/personal/policies/export-test.yaml --detach -- /bin/sh -c 'sleep 86400'"
             ),
             timeout=timedelta(seconds=180),
         )

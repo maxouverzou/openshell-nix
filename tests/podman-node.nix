@@ -40,6 +40,41 @@ in
     enrollment.enable = true;
     package = openshell;
     gatewayPackage = openshell-gateway;
+    policies.export-test = {
+      version = 1;
+      filesystem_policy = {
+        include_workdir = true;
+        read_only = [
+          "/bin"
+          "/nix/store"
+          "/etc"
+          "/proc"
+          "/dev/urandom"
+          "/policy-readonly"
+        ];
+        read_write = [
+          "/sandbox"
+          "/tmp"
+          "/dev/null"
+        ];
+      };
+      landlock.compatibility = "hard_requirement";
+      process = {
+        run_as_user = "sandbox";
+        run_as_group = "sandbox";
+      };
+      network_policies.fixture = {
+        name = "fixture";
+        endpoints = [
+          {
+            host = "192.168.1.1";
+            port = 18080;
+            allowed_ips = [ "192.168.1.1/32" ];
+          }
+        ];
+        binaries = [ { path = "/**"; } ];
+      };
+    };
     settings.openshell.drivers.podman = {
       sandbox_runtime_image = "localhost/openshell-sandbox:0.1.5";
       supervisor_image = "localhost/openshell-supervisor:0.1.5";

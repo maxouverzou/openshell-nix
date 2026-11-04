@@ -137,6 +137,58 @@ types and descriptions are in [`modules/openshell.nix`](modules/openshell.nix).
 | `enrollment.enable` | Automatically register/provision the owner's CLI; defaults to `false`. |
 | `providers` | Named providers with nonsecret type/config and runtime credential file paths. |
 | `profiles` | Named nonsecret custom profile definitions. |
+| `policies` | Named complete public upstream policy documents exported for explicit selection. |
+
+### Declarative policy files
+
+Each `policies.<name>` is a complete upstream policy document, not an overlay
+on OpenShell's restrictive fallback. Nothing is selected or granted merely by
+declaring it. For example, for the purpose-built Nix Pi image:
+
+```nix
+services.openshell.gateways.t3.policies.pi-nix = {
+  version = 1;
+  filesystem_policy = {
+    include_workdir = true;
+    read_only = [ "/bin" "/usr" "/lib" "/proc" "/dev/urandom" "/etc" "/var/log" "/nix/store" ];
+    read_write = [ "/tmp" "/dev/null" ];
+  };
+  landlock.compatibility = "best_effort";
+};
+```
+
+After applying the NixOS configuration, the gateway owner can explicitly use it:
+
+```sh
+openshell --gateway t3 sandbox create --name pi-nix \
+  --from localhost/pi-agent:nix \
+  --policy /etc/openshell/gateways/t3/policies/pi-nix.yaml \
+  --no-auto-providers --detach -- /bin/sleep 300
+```
+
+This provider-free startup example uses sleep as a smoke workload; it is not a
+Pi startup, inference, or network-access test. `/bin/node` resolves into the image's Nix store; allowing `/bin` alone does not
+allow its symlink target. The broad read/execute grant covers the **container's**
+store, not the host store unless separately mounted. It is an explicit tradeoff
+for this image, not a module default; tailor paths and Landlock compatibility to
+your workload. Provider rules still compose normally upstream; this file does
+not suppress them or fix profile binary-path matching.
+
+Policy names must be safe path components (letters, digits, `_`, `-`, starting
+with a letter or digit). Enabled gateways export to
+`/etc/openshell/gateways/<gateway>/policies/<name>.yaml`, independently of
+CLI enrollment. Disabled gateways and empty policy sets export no files.
+Files and their Nix store sources are public: **never put secrets in policies**.
+The module checks only JSON-compatible Nix structure, not the upstream schema;
+semantic validation happens when OpenShell consumes the document. OpenShell
+0.1.5 has no CLI `policy validate` command.
+
+The module neither publishes policies to the gateway API nor sets a CLI default,
+attaches policies, or manages sandbox lifecycle. Updating or removing a file
+changes the artifact only, not saved or running sandboxes; explicitly create or
+manage sandboxes using the desired policy. Existing sandboxes retain their own
+runtime state. No fallback grants, including `/nix/store`, are added.
+
 
 ### Declarative providers
 

@@ -7,6 +7,7 @@
 let
   cfg = config.services.openshell;
   toml = pkgs.formats.toml { };
+  yaml = pkgs.formats.yaml { };
   enabledNames = builtins.attrNames (lib.filterAttrs (_: g: g.enable) cfg.gateways);
   ports = map (n: cfg.gateways.${n}.port) enabledNames;
   users = map (n: cfg.gateways.${n}.user) enabledNames;
@@ -110,6 +111,10 @@ let
           message = "OpenShell profile id must match its attribute name; resource_version is managed at runtime.";
         }
         {
+          assertion = lib.all safeName (builtins.attrNames g.policies);
+          message = "OpenShell policy names must be safe unit/path components.";
+        }
+        {
           assertion = safeName name;
           message = "services.openshell.gateways names must be safe unit/path components.";
         }
@@ -168,9 +173,17 @@ let
           ];
         };
       };
-      environment.etc = lib.mkIf g.enrollment.enable {
-        "openshell/gateways/${name}/metadata.json".source = metadata;
-      };
+      environment.etc = lib.mkMerge [
+        (lib.mkIf g.enrollment.enable {
+          "openshell/gateways/${name}/metadata.json".source = metadata;
+        })
+        (lib.mapAttrs' (
+          policyName: policy:
+          lib.nameValuePair "openshell/gateways/${name}/policies/${policyName}.yaml" {
+            source = yaml.generate "openshell-${name}-${policyName}.yaml" policy;
+          }
+        ) g.policies)
+      ];
       systemd.user.services."${base}-enrollment" = lib.mkIf g.enrollment.enable {
         description = "Enroll OpenShell CLI for gateway ${name}";
         wantedBy = [ "default.target" ];
@@ -308,6 +321,15 @@ let
         default = { };
         description = "Nonsecret custom provider profiles, keyed by profile ID. Profile data is stored publicly in the Nix store.";
         type = lib.types.attrsOf (lib.types.attrsOf (pkgs.formats.json { }).type);
+      };
+      policies = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.attrsOf (pkgs.formats.json { }).type);
+        default = { };
+        description = ''
+          Complete nonsecret upstream policy documents, exported as public YAML
+          for explicit CLI selection. Only JSON-compatible structure is checked;
+          OpenShell validates policy semantics when consuming a document.
+        '';
       };
       imageArchives = lib.mkOption {
         type = lib.types.listOf lib.types.path;

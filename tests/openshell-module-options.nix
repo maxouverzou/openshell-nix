@@ -46,6 +46,43 @@ let
       enrollment.enable = false;
     };
   };
+  policyDocument = {
+    version = 1;
+    filesystem_policy = {
+      read_only = [ "/bin" ];
+    };
+    extension = {
+      nested = [
+        true
+        42
+        null
+      ];
+    };
+  };
+  policySystems = eval {
+    services.openshell.gateways = {
+      alpha = {
+        user = "alice";
+        policies.example = policyDocument;
+      };
+      beta = {
+        user = "bob";
+        port = 17671;
+        policies.example = {
+          version = 2;
+        };
+      };
+      disabled = {
+        user = "missing";
+        enable = false;
+        policies.example = policyDocument;
+      };
+    };
+  };
+  alphaPolicy =
+    policySystems.config.environment.etc."openshell/gateways/alpha/policies/example.yaml".source;
+  betaPolicy =
+    policySystems.config.environment.etc."openshell/gateways/beta/policies/example.yaml".source;
   valid =
     builtins.deepSeq noGateways.config.system.build.toplevel.drvPath true
     && builtins.attrNames noGateways.config.systemd.user.services == [ ]
@@ -212,6 +249,51 @@ assert rejected {
     };
   };
 };
+assert builtins.hasAttr "openshell/gateways/alpha/policies/example.yaml"
+  policySystems.config.environment.etc;
+assert builtins.hasAttr "openshell/gateways/beta/policies/example.yaml"
+  policySystems.config.environment.etc;
+assert
+  !(builtins.hasAttr "openshell/gateways/disabled/policies/example.yaml" policySystems.config.environment.etc);
+assert
+  !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" policySystems.config.environment.etc);
+assert
+  !(builtins.hasAttr "openshell/gateways/alpha/policies/example.yaml" one.config.environment.etc);
+assert accepted {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    policies.example = policyDocument;
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    policies."../bad" = { };
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    policies.example = "bad";
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    policies.example.bad = _: true;
+  };
+};
 assert rejected { services.openshell.gateways.alpha.user = "root"; };
 assert rejected { services.openshell.gateways.alpha.user = "missing"; };
-pkgs.runCommand "openshell-module-options" { } "touch $out"
+pkgs.runCommand "openshell-module-options"
+  { nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.pyyaml ])) ]; }
+  ''
+    python - <<'PY'
+    import yaml
+    with open('${alphaPolicy}') as f:
+        assert yaml.safe_load(f) == {"version": 1, "filesystem_policy": {"read_only": ["/bin"]}, "extension": {"nested": [True, 42, None]}}
+    with open('${betaPolicy}') as f:
+        assert yaml.safe_load(f) == {"version": 2}
+    PY
+    touch "$out"
+  ''
