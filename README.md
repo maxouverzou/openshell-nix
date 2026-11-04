@@ -116,9 +116,9 @@ openshell --gateway personal sandbox exec smoke --no-tty -- id
 openshell --gateway personal sandbox delete smoke
 ```
 
-Without preloaded images, sandbox creation needs registry access. Provider
-credentials, policies and workload lifecycle remain operator-managed; no API
-keys or private keys belong in Nix configuration or the Nix store.
+Without preloaded images, sandbox creation needs registry access. Policies and
+workload lifecycle remain operator-managed. Provider management is optional as
+shown below; no API keys or private keys belong in Nix configuration or the Nix store.
 
 ### Module options and operational limits
 
@@ -135,6 +135,75 @@ types and descriptions are in [`modules/openshell.nix`](modules/openshell.nix).
 | `settings` | Nonsecret upstream schema-v2 TOML overrides; managed topology cannot be overridden. |
 | `imageArchives` | Optional archives to preload into the owner's normal Podman store. |
 | `enrollment.enable` | Automatically register/provision the owner's CLI; defaults to `false`. |
+| `providers` | Named providers with nonsecret type/config and runtime credential file paths. |
+| `profiles` | Named nonsecret custom profile definitions. |
+
+### Declarative providers
+
+```nix
+services.openshell.gateways.personal = {
+  user = "alice";
+  enrollment.enable = true;
+  providers.example = {
+    type = "openai";
+    credentialFiles.OPENAI_API_KEY = "/run/secrets/openshell-openai";
+    # config = { SOME_NONSECRET_KEY = "value"; };
+    # adopt = true; # explicitly permit takeover of a matching existing provider
+  };
+  # profiles.my-profile = { id = "my-profile"; display_name = "My profile"; ...; };
+};
+```
+
+`credentialFiles` values are **strings** naming absolute runtime files, not Nix
+paths or secret contents. Provision them with any secret manager, readable only
+by the gateway owner; the CLI rejects store targets, nonregular, empty or
+non-UTF-8 files. It preserves the exact UTF-8 bytes, **including trailing
+newlines**. All provider `config` values and profile definitions are public Nix
+store data: never put secrets there. Provider `config` values must be nonempty;
+whitespace is preserved, not trimmed. The gateway treats an empty update as key
+deletion. The patched CLI passes only file paths in
+argv and sends values over authenticated TLS; upstream OpenShell persists them
+in its encrypted gateway database (and manages the associated KEK). No extra
+module-generated secret copy or credential hash is stored. Protect gateway state,
+process memory and secret files accordingly.
+
+The owner-context `openshell-personal-providers.service` runs after enrollment,
+requires authenticated status at the configured loopback HTTPS endpoint, ignores
+inherited OpenShell endpoint/insecure overrides, and selects the default workspace
+explicitly without changing active gateway selection. The package override must
+include this repository's `--credential-file` CLI patch. Provisioning by a system
+service cannot be ordered directly with `After=` in a user service: arrange a
+system-to-user handoff after secret provisioning, or retry as the owner once files
+exist. Missing/unreadable/empty files fail the unit; failures are not silently
+skipped. Following provisioning, a configuration change, or credential rotation,
+run `systemctl --user start openshell-personal-providers.service` as the owner.
+Every successful invocation refreshes declared credentials because they cannot be
+safely compared. The oneshot does not restart the gateway or workloads, and
+existing sandboxes may need a separately planned reconnect/recreation to pick up
+changes. Unit configuration changes do not automatically restart it.
+
+An existing same-name provider is never taken over without `adopt = true`; even
+then type and credential/config key sets must match. Managed identities and key
+sets are checked; changing type or key sets requires separate manual migration.
+Removing a declaration retains the provider, its credentials, its attachments,
+and its ownership record. Back up the nonsecret owner records under
+`~/.local/state/openshell-instances/<name>/providers-owner.json` with gateway
+state. If a mutation succeeds but its response or ownership write fails, the
+outcome is uncertain: inspect the gateway and deliberately resolve the ownership
+conflict before retrying. Do not delete ownership records casually.
+
+Profile definitions use the v0.1.5 JSON profile schema, are keyed by matching
+`id`, and must not include `resource_version`: the reconciler imports absent
+profiles and supplies the current version for updates. It refuses to take over
+existing unmanaged profiles, and detects modifications to the exported managed
+profile. Removal retains profiles. Built-in/global profile name collisions are
+refused. Changes and profiles should be validated against the pinned CLI. Provider
+list/get exposes credential and config **keys**, not config values or profile
+scope; external edits to config values or same-type profile binding cannot be
+fully detected. The last applied nonsecret config is recorded; reconciliation
+reapplies declared values. This is not complete drift protection or a concurrency
+transaction with other API clients. No generic AWS signing proxy is provided.
+Focused fake-CLI tests do not prove live gateway/profile compatibility.
 
 An empty `services.openshell.gateways` set does nothing. Enabled names must be safe and ports and users must be unique; users
 must be existing normal non-root accounts. Each enabled Podman store owner must

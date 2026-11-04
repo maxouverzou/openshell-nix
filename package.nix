@@ -37,6 +37,7 @@ let
   src = applyPatches {
     name = "openshell-${version}-source";
     src = upstreamSrc;
+    patches = [ ./patches/provider-credential-file.patch ];
     postPatch = ''
       substituteInPlace Cargo.toml Cargo.lock \
         --replace-fail 'version = "0.0.0"' 'version = "${version}"'

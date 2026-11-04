@@ -167,8 +167,14 @@ try:
         if time.monotonic() >= deadline:
             refuse("enrollment readiness deadline exceeded")
         try:
+            # CLI endpoint and insecure environment variables otherwise override
+            # the named registration, including when --gateway is supplied.
+            cli_env = os.environ.copy()
+            cli_env.pop("OPENSHELL_GATEWAY_ENDPOINT", None)
+            cli_env.pop("OPENSHELL_GATEWAY_INSECURE", None)
             result = subprocess.run(
-                [cli, "--gateway", name, "status", "--output", "json"],
+                [cli, "--gateway", name, "--gateway-endpoint", metadata["gateway_endpoint"], "status", "--output", "json"],
+                env=cli_env,
                 capture_output=True,
                 text=True,
                 timeout=min(15, max(1, deadline - time.monotonic())),

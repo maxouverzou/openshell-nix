@@ -47,6 +47,12 @@ let
       };
       account = config.users.users.${g.user} or { };
       hasImages = g.imageArchives != [ ];
+      hasProviders = g.providers != { } || g.profiles != { };
+      providerConfig = pkgs.writeText "openshell-${name}-providers.json" (
+        builtins.toJSON {
+          inherit (g) providers profiles;
+        }
+      );
       metadata = pkgs.writeText "openshell-${name}-metadata.json" (
         builtins.toJSON {
           inherit name;
@@ -59,6 +65,50 @@ let
     in
     {
       assertions = [
+        {
+          assertion = (g.providers == { } && g.profiles == { }) || g.enrollment.enable;
+          message = "OpenShell declarative providers and profiles require enrollment.enable.";
+        }
+        {
+          assertion = lib.all safeName (builtins.attrNames g.providers ++ builtins.attrNames g.profiles);
+          message = "OpenShell provider and profile names must be safe components.";
+        }
+        {
+          assertion = lib.all (
+            p:
+            lib.all (
+              v:
+              lib.hasPrefix "/" v
+              && v != "/nix/store"
+              && !(lib.hasPrefix "/nix/store/" v)
+              && !(builtins.hasContext v)
+            ) (builtins.attrValues p.credentialFiles)
+          ) (builtins.attrValues g.providers);
+          message = "OpenShell credentialFiles must be absolute runtime string paths outside /nix/store.";
+        }
+        {
+          assertion = lib.all (
+            p:
+            p.credentialFiles != { }
+            && p.type != ""
+            && lib.all (k: builtins.match "[A-Za-z_][A-Za-z0-9_]*" k != null) (
+              builtins.attrNames p.credentialFiles ++ builtins.attrNames p.config
+            )
+          ) (builtins.attrValues g.providers);
+          message = "OpenShell providers require a type, credential files, and identifier-shaped keys.";
+        }
+        {
+          assertion = lib.all (p: lib.all (v: v != "") (builtins.attrValues p.config)) (
+            builtins.attrValues g.providers
+          );
+          message = "OpenShell provider config values must not be empty strings.";
+        }
+        {
+          assertion = lib.all (
+            id: (g.profiles.${id}.id or null) == id && !(g.profiles.${id} ? resource_version)
+          ) (builtins.attrNames g.profiles);
+          message = "OpenShell profile id must match its attribute name; resource_version is managed at runtime.";
+        }
         {
           assertion = safeName name;
           message = "services.openshell.gateways names must be safe unit/path components.";
@@ -128,6 +178,7 @@ let
         after = [ "${base}-gateway.service" ];
         partOf = [ "${base}-gateway.service" ];
         unitConfig.ConditionUser = g.user;
+        environment.XDG_CONFIG_HOME = "%h/.config";
         path = [
           g.package
           pkgs.python3
@@ -141,6 +192,22 @@ let
         };
         script = ''
           exec ${pkgs.python3}/bin/python ${./enroll-gateway.py} ${lib.escapeShellArg name} ${toString g.port} "$HOME/.local/state/openshell-instances/${name}/tls" ${g.package}/bin/openshell
+        '';
+      };
+      systemd.user.services."${base}-providers" = lib.mkIf hasProviders {
+        description = "Reconcile OpenShell providers for ${name}";
+        wantedBy = [ "default.target" ];
+        requires = [ "${base}-enrollment.service" ];
+        after = [ "${base}-enrollment.service" ];
+        unitConfig.ConditionUser = g.user;
+        environment.XDG_CONFIG_HOME = "%h/.config";
+        restartIfChanged = false;
+        serviceConfig = {
+          Type = "oneshot";
+          UMask = "0077";
+        };
+        script = ''
+          exec ${pkgs.python3}/bin/python ${./reconcile-providers.py} ${lib.escapeShellArg name} ${toString g.port} ${g.package}/bin/openshell ${providerConfig}
         '';
       };
       systemd.user.services."${base}-images" = lib.mkIf hasImages {
@@ -209,6 +276,39 @@ let
         '';
       };
       enrollment.enable = lib.mkEnableOption "safe automatic owner CLI enrollment for this gateway (opt-in; never changes active gateway selection)";
+      providers = lib.mkOption {
+        default = { };
+        description = "Gateway-scoped managed providers. Configuration and paths are public; never put secret values here.";
+        type = lib.types.attrsOf (
+          lib.types.submodule {
+            options = {
+              type = lib.mkOption {
+                type = lib.types.str;
+                description = "Provider profile ID.";
+              };
+              credentialFiles = lib.mkOption {
+                type = lib.types.attrsOf lib.types.str;
+                description = "Credential keys mapped to absolute runtime file paths, not Nix paths.";
+              };
+              config = lib.mkOption {
+                type = lib.types.attrsOf lib.types.str;
+                default = { };
+                description = "Nonsecret provider configuration.";
+              };
+              adopt = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = "Explicitly allow adopting an existing provider with matching type and keys.";
+              };
+            };
+          }
+        );
+      };
+      profiles = lib.mkOption {
+        default = { };
+        description = "Nonsecret custom provider profiles, keyed by profile ID. Profile data is stored publicly in the Nix store.";
+        type = lib.types.attrsOf (lib.types.attrsOf (pkgs.formats.json { }).type);
+      };
       imageArchives = lib.mkOption {
         type = lib.types.listOf lib.types.path;
         default = [ ];

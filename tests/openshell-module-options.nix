@@ -148,6 +148,70 @@ assert rejected {
     };
   };
 };
+assert accepted {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    enrollment.enable = true;
+    providers.example = {
+      type = "openai";
+      credentialFiles.OPENAI_API_KEY = "/run/secrets/example";
+    };
+    profiles.custom = {
+      id = "custom";
+      display_name = "Example";
+    };
+  };
+};
+assert accepted {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    enrollment.enable = true;
+    providers.example = {
+      type = "openai";
+      credentialFiles.KEY = "/run/secrets/key";
+      config.region = " ";
+    };
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    enrollment.enable = true;
+    providers.example = {
+      type = "openai";
+      credentialFiles.KEY = "/run/secrets/key";
+      config.region = "";
+    };
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    providers.example = {
+      type = "openai";
+      credentialFiles.KEY = "/run/secrets/key";
+    };
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    enrollment.enable = true;
+    providers.example = {
+      type = "openai";
+      credentialFiles.KEY = "/nix/store/secret";
+    };
+  };
+};
+assert rejected {
+  services.openshell.gateways.alpha = {
+    user = "alice";
+    enrollment.enable = true;
+    profiles.custom = {
+      id = "different";
+    };
+  };
+};
 assert rejected { services.openshell.gateways.alpha.user = "root"; };
 assert rejected { services.openshell.gateways.alpha.user = "missing"; };
 pkgs.runCommand "openshell-module-options" { } "touch $out"

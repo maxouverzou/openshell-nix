@@ -1,0 +1,105 @@
+from datetime import timedelta
+import json
+import shlex
+
+machine.start()
+machine.wait_for_unit("user@1000.service")
+
+def user(command):
+    return "su - operator -c " + shlex.quote("set -eu; export XDG_RUNTIME_DIR=/run/user/1000; " + command)
+
+def cli(command):
+    return machine.succeed(user("openshell --gateway personal " + command))
+
+def reconcile():
+    machine.succeed(user("systemctl --user start openshell-personal-providers.service"))
+
+def listing():
+    return json.loads(cli("provider list --output json"))["providers"]
+
+def profile():
+    return json.loads(cli("profile export synthetic --output json"))
+
+def identity():
+    return {p['name']: p['id'] for p in listing()}
+
+def desired(providers, profiles):
+    data = json.dumps({"providers": providers, "profiles": profiles})
+    machine.succeed(user("printf %s " + shlex.quote(data) + " > /tmp/provider-desired.json"))
+
+def helper(success=True, overrides=""):
+    command = user(overrides + " python3 /etc/openshell-reconcile-test.py personal 17670 $(command -v openshell) /tmp/provider-desired.json 2>&1")
+    return machine.succeed(command) if success else machine.fail(command)
+
+machine.wait_until_succeeds(user("systemctl --user is-active openshell-personal-enrollment"), timeout=timedelta(seconds=120))
+# Random bytes are generated only in the guest; CLI receives a runtime filename.
+machine.succeed("head -c 32 /dev/urandom | base64 > /run/openshell-test-credential; chown operator:users /run/openshell-test-credential; chmod 600 /run/openshell-test-credential")
+cli("profile lint --file /etc/openshell-profile-test.json")
+reconcile()
+# Compare inside the VM; neither the random value nor its hash is printed.
+machine.succeed(user("systemctl --user cat openshell-personal-providers.service > /tmp/provider-unit; journalctl --user -u openshell-personal-providers.service --no-pager > /tmp/provider-journal; python3 -c " + shlex.quote("from pathlib import Path; s=Path('/run/openshell-test-credential').read_bytes().rstrip(b'\\n'); paths=['/tmp/provider-unit','/tmp/provider-journal',str(Path.home()/'.local/state/openshell-instances/personal/providers-owner.json')]; assert all(s not in Path(p).read_bytes() for p in paths)")))
+first = identity()
+assert list(first) == ['managed'], first
+version = profile()['resource_version']
+reconcile()
+assert identity() == first
+assert profile()['resource_version'] == version
+# Explicit refresh after runtime rotation; API success is not byte comparison.
+machine.succeed("head -c 32 /dev/urandom | base64 > /run/openshell-test-credential")
+reconcile()
+assert identity() == first
+
+# Exercise actual API collision/adoption and preservation of unrelated providers.
+cli("provider create --name foreign --type synthetic --credential-file api_token=/run/openshell-test-credential")
+cli("provider create --name unrelated --type synthetic --credential-file api_token=/run/openshell-test-credential")
+foreign = identity()
+spec = {"type": "synthetic", "adopt": False, "config": {}, "credentialFiles": {"api_token": "/run/openshell-test-credential"}}
+desired({"foreign": spec}, {})
+assert 'unmanaged provider' in helper(False)
+assert identity() == foreign
+spec['adopt'] = True
+desired({"foreign": spec}, {})
+helper()
+assert identity() == foreign
+# Modify the owned profile using the current version (no version supplied in desired).
+definition = json.loads(machine.succeed("cat /etc/openshell-profile-test.json"))
+definition['display_name'] = 'Synthetic profile updated'
+desired({}, {"synthetic": definition})
+helper()
+updated = profile()
+assert updated['resource_version'] == version + 1, updated
+helper()
+assert profile()['resource_version'] == version + 1
+# Removing declarations does not delete upstream state or owner records.
+owner = '/home/operator/.local/state/openshell-instances/personal/providers-owner.json'
+before = json.loads(machine.succeed('cat ' + owner))
+desired({}, {})
+helper()
+assert json.loads(machine.succeed('cat ' + owner)) == before
+assert identity() == foreign
+assert profile()['resource_version'] == version + 1
+
+# A late invalid provider must not update an earlier provider or the profile,
+# nor change ownership state. The helper is also usable with non-Nix input.
+owner_before = machine.succeed('cat ' + owner)
+profile_before = profile()
+invalid = dict(spec, config={'region': ''})
+changed_profile = dict(definition, display_name='Must not be applied')
+desired({'foreign': spec, 'z-invalid': invalid}, {'synthetic': changed_profile})
+assert 'config values must not be empty' in helper(False)
+assert identity() == foreign
+assert profile() == profile_before
+assert machine.succeed('cat ' + owner) == owner_before
+
+# Inherited endpoint and insecure settings cannot redirect the helper.
+desired({"foreign": spec}, {})
+helper(overrides='OPENSHELL_GATEWAY_ENDPOINT=https://127.0.0.1:1 OPENSHELL_GATEWAY_INSECURE=true')
+assert identity() == foreign
+# Missing, empty and non-UTF8 credentials must fail without disclosing bytes.
+machine.succeed("rm /run/openshell-test-credential")
+assert 'missing or unreadable' in helper(False)
+machine.succeed("install -m 600 -o operator -g users /dev/null /run/openshell-test-credential")
+assert 'empty' in helper(False)
+machine.succeed("printf '\\377\\376' > /run/openshell-test-credential")
+assert 'CLI command failed' in helper(False)
+assert identity() == foreign
