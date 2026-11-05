@@ -76,8 +76,8 @@ in
       };
     };
     settings.openshell.drivers.podman = {
-      sandbox_runtime_image = "localhost/openshell-sandbox:0.1.5";
-      supervisor_image = "localhost/openshell-supervisor:0.1.5";
+      sandbox_runtime_image = "localhost/openshell-sandbox:0.1.7";
+      supervisor_image = "localhost/openshell-supervisor:0.1.7";
       default_image = "localhost/openshell-alpine:3.22.2";
       image_pull_policy = "never";
     };

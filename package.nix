@@ -22,16 +22,16 @@
 , needsVmRuntime ? cargoPackage == "openshell-driver-vm"
 }:
 let
-  version = "0.1.5";
+  version = "0.1.7";
   upstreamSrc = fetchFromGitHub {
     owner = "NVIDIA";
     repo = "OpenShell";
     rev = "v${version}";
-    hash = "sha256-tCZX9SXuXS6BJEeZYSFXw566/Lie+RZHVM+P4Iu442k=";
+    hash = "sha256-mBciX4fPWUtaszWhV8gCpYjQmuAJxKxkhwT6oVKq6jY=";
   };
   # Release archives retain the workspace's placeholder version. Stamp both
   # manifests before vendoring so --frozen sees a consistent lockfile, binaries
-  # report the release, and trusted runtime images default to :0.1.5, not :dev.
+  # report the release, and trusted runtime images default to the release tag, not :dev.
   # In this pin every lockfile package at 0.0.0 is a local workspace member;
   # external dependency versions and checksums are left unchanged.
   src = applyPatches {
@@ -51,12 +51,7 @@ rustPlatform.buildRustPackage ({
 
   cargoLock.lockFile = "${src}/Cargo.lock";
   cargoBuildFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags;
-  cargoTestFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags
-    ++ lib.optionals (cargoPackage == "openshell-supervisor") [
-      "--"
-      "--skip"
-      "shared_startup_uses_selected_backend_through_readiness_and_shutdown"
-    ];
+  cargoTestFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags;
 
   nativeBuildInputs = [ pkg-config cmake protobuf ];
   # The gateway links openshell-server (and its Z3-based policy prover).
@@ -66,6 +61,13 @@ rustPlatform.buildRustPackage ({
   nativeCheckInputs = [ git openssh ];
   preCheck = ''
     export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
+  '' + lib.optionalString (cargoPackage == "openshell-supervisor") ''
+    # The isolated build sandbox has no /etc/resolv.conf. Supply a test-only
+    # fixture after the production binary has been built; do not change its
+    # trusted resolver configuration path.
+    printf 'nameserver 127.0.0.1\n' > "$TMPDIR/resolv.conf"
+    substituteInPlace crates/openshell-supervisor-network/src/policy_dns/runtime.rs \
+      --replace-fail '"/etc/resolv.conf"' '"'"$TMPDIR"'/resolv.conf"'
   '' + lib.optionalString (cargoPackage == "openshell-driver-docker") ''
     # Docker driver tests write sandbox state via XDG_STATE_HOME. Nix's
     # default HOME is not writable inside the build sandbox.

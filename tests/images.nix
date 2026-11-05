@@ -19,16 +19,16 @@ in
 {
   sandbox =
     pull "ghcr.io/nvidia/openshell/sandbox"
-      "sha256:d60222e1183ad3212436507c4b9035c0aeda1c1bba4a00a02ec7949fb0a0d7b2"
+      "sha256:89819c03f291d9b909c3fc2962360e24af4516627422d18f3e681829f003f347"
       "localhost/openshell-sandbox"
-      "0.1.5"
-      "sha256-yaYPwx+2I9Z34lEWX9vp7DvL2A41dRbChMG8yDIjqr0=";
+      "0.1.7"
+      "sha256-LccIkn/nFKnQqbpdW4c5DZ3ip6ZT+Ot8J3iEvxy982k=";
   supervisor =
     pull "ghcr.io/nvidia/openshell/supervisor"
-      "sha256:07cc8b62b34a0b54a3ebeb485cebe9f223cffe10dad819af550849cf0699816f"
+      "sha256:a07864bd0c546716039c2000a919f50ce8f7f1f67ba37dda350cf64d3a7cfb06"
       "localhost/openshell-supervisor"
-      "0.1.5"
-      "sha256-ofrp1zGpkjaOV/1xVAvJAJCiD1Bivr+gYibrivsgiL4=";
+      "0.1.7"
+      "sha256-gQWztWpkHlO/LIw6BmHM/pZ2JynVsrX392wz4zlaWPg=";
   alpine =
     pull "docker.io/library/alpine"
       "sha256:85f2b723e106c34644cd5851d7e81ee87da98ac54672b29947c052a45d31dc2f"

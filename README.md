@@ -1,6 +1,6 @@
 # OpenShell on Nix
 
-Nix packages for [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell), pinned to v0.1.5.
+Nix packages for [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell), pinned to v0.1.7.
 
 ## Packages
 
@@ -93,7 +93,7 @@ opt in to bounded, owner-user CLI enrollment from the gateway's runtime-generate
 mTLS identity; it does not add/select a gateway or modify `active_gateway`. With
 enrollment disabled (the default), no system registration metadata is installed.
 The gateway defaults to authenticated TLS at **`https://127.0.0.1:17670`**,
-selects Podman explicitly, and pins the trusted v0.1.5 sandbox/supervisor images
+selects Podman explicitly, and pins the trusted v0.1.7 sandbox/supervisor images
 by digest. It does not open firewall
 ports or change unrelated rootful Podman/Docker services. Only the selected user
 runs this gateway; the module does not create an account or grant shared access.
@@ -181,7 +181,7 @@ CLI enrollment. Disabled gateways and empty policy sets export no files.
 Files and their Nix store sources are public: **never put secrets in policies**.
 The module checks only JSON-compatible Nix structure, not the upstream schema;
 semantic validation happens when OpenShell consumes the document. OpenShell
-0.1.5 has no CLI `policy validate` command.
+0.1.7 has no CLI `policy validate` command.
 
 The module neither publishes policies to the gateway API nor sets a CLI default,
 attaches policies, or manages sandbox lifecycle. Updating or removing a file
@@ -292,7 +292,7 @@ state. If a mutation succeeds but its response or ownership write fails, the
 outcome is uncertain: inspect the gateway and deliberately resolve the ownership
 conflict before retrying. Do not delete ownership records casually.
 
-Profile definitions use the v0.1.5 JSON profile schema, are keyed by matching
+Profile definitions use the v0.1.7 JSON profile schema, are keyed by matching
 `id`, and must not include `resource_version`: the reconciler imports absent
 profiles and supplies the current version for updates. It refuses to take over
 existing unmanaged profiles, and detects modifications to the exported managed
@@ -419,7 +419,7 @@ bundle.
 
 This flake can assemble a bundle using the prebuilt libraries and static umoci
 from upstream's [vm-runtime release](https://github.com/NVIDIA/OpenShell/releases/tag/vm-runtime),
-plus locally built v0.1.5 helpers:
+plus locally built v0.1.7 helpers:
 
 ```sh
 nix build .#openshell-vm-runtime-bundle --out-link result-vm-runtime
@@ -441,7 +441,7 @@ also retains the bundle in its closure and supplies coreutils/e2fsprogs on PATH.
 **Compatibility warning:** upstream calls this a development release. The pinned
 archive's provenance records a build on 2026-09-21, libkrunfw commit
 `617938cf2ae9a3a0e5696d23a5d6252cd7a1ef4f`, Linux 6.12.109, and umoci v0.6.0.
-That firmware commit differs from the one pinned by OpenShell v0.1.5. Required
+This firmware predates the current OpenShell release. Required
 symbols and successful builds are not proof of kernel enforcement or complete
 runtime compatibility. Keep this opt-in until VM boot and security tests pass.
 The archive's GitHub attestation was verified during initial packaging; the Nix
