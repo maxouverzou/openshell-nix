@@ -141,6 +141,21 @@ assert
   !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" noGateways.config.environment.etc);
 assert one.config.services.openshell.gateways.alpha.port == 17670;
 assert builtins.hasAttr "openshell-alpha-gateway" one.config.systemd.user.services;
+assert lib.all
+  (
+    name:
+    builtins.elem name one.config.systemd.user.services.openshell-alpha-gateway.serviceConfig.UnsetEnvironment
+  )
+  [
+    "OPENSHELL_BIND_ADDRESS"
+    "OPENSHELL_SERVER_PORT"
+    "OPENSHELL_DISABLE_TLS"
+    "OPENSHELL_COMPUTE_DRIVER"
+    "OPENSHELL_COMPUTE_DRIVER_SOCKET"
+    "OPENSHELL_TLS_CERT"
+    "OPENSHELL_TLS_KEY"
+    "OPENSHELL_TLS_CLIENT_CA"
+  ];
 assert
   !(builtins.hasAttr "openshell/gateways/alpha/metadata.json" noEnrollment.config.environment.etc);
 assert !(builtins.hasAttr "openshell-alpha-enrollment" noEnrollment.config.systemd.user.services);

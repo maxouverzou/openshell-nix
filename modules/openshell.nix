@@ -170,6 +170,17 @@ let
             "CONTAINER_HOST"
             "CONTAINER_CONNECTION"
             "DOCKER_HOST"
+
+            # Upstream environment overrides take precedence over the generated
+            # TOML. Keep the endpoint, TLS identity and backend module-controlled.
+            "OPENSHELL_BIND_ADDRESS"
+            "OPENSHELL_SERVER_PORT"
+            "OPENSHELL_DISABLE_TLS"
+            "OPENSHELL_COMPUTE_DRIVER"
+            "OPENSHELL_COMPUTE_DRIVER_SOCKET"
+            "OPENSHELL_TLS_CERT"
+            "OPENSHELL_TLS_KEY"
+            "OPENSHELL_TLS_CLIENT_CA"
           ];
         };
       };
