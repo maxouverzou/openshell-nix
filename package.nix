@@ -12,6 +12,7 @@
 , openssh
 , cacert
 , coreutils
+, sqlite
 , z3
 , cargoPackage ? "openshell-cli"
 , pname ? "openshell"
@@ -54,10 +55,11 @@ rustPlatform.buildRustPackage ({
   cargoTestFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags;
 
   nativeBuildInputs = [ pkg-config cmake protobuf ];
-  # The gateway links openshell-server (and its Z3-based policy prover).
-  buildInputs = [ openssl zlib ] ++ lib.optional (cargoPackage == "openshell-gateway") z3;
-  # Only CLI/gateway tests link openshell-server and its Z3 policy prover.
-  checkInputs = lib.optional (builtins.elem cargoPackage [ "openshell-cli" "openshell-gateway" ]) z3;
+  # The gateway links openshell-server, which uses SQLx with system SQLite
+  # and the Z3-based policy prover.
+  buildInputs = [ openssl zlib ] ++ lib.optionals (cargoPackage == "openshell-gateway") [ sqlite z3 ];
+  # The CLI only pulls in openshell-server as a dev-dependency.
+  checkInputs = lib.optionals (cargoPackage == "openshell-cli") [ sqlite z3 ];
   nativeCheckInputs = [ git openssh ];
   preCheck = ''
     export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
