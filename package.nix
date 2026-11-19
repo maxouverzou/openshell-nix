@@ -86,6 +86,12 @@ rustPlatform.buildRustPackage ({
     OPENSHELL_VM_RUNTIME_COMPRESSED_DIR = toString vmRuntimeCompressedDir;
   };
 
+  # The cargo setup hook sets this to 1 during preConfigure. OpenShell does
+  # not provide system AWS-LC, so let aws-lc-sys build its bundled copy.
+  postConfigure = ''
+    export AWS_LC_SYS_USE_SYSTEM=0
+  '';
+
   preBuild = lib.optionalString (needsVmRuntime && vmRuntimeCompressedDir == null) ''
     echo "openshell-driver-vm requires vmRuntimeCompressedDir; refusing to embed empty runtime stubs" >&2
     exit 1
