@@ -22,12 +22,12 @@
 , needsVmRuntime ? cargoPackage == "openshell-driver-vm"
 }:
 let
-  version = "0.1.7";
+  version = "0.1.9";
   upstreamSrc = fetchFromGitHub {
     owner = "NVIDIA";
     repo = "OpenShell";
     rev = "v${version}";
-    hash = "sha256-mBciX4fPWUtaszWhV8gCpYjQmuAJxKxkhwT6oVKq6jY=";
+    hash = "sha256-KqCjfCsOS4NywZblv5JnnkE+3I0TNXt+F77hE20ZTiA=";
   };
   # Release archives retain the workspace's placeholder version. Stamp both
   # manifests before vendoring so --frozen sees a consistent lockfile, binaries
