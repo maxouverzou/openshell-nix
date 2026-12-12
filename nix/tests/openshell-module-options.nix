@@ -45,8 +45,63 @@ let
       };
     }).config;
   unit = one.systemd.user.services.openshell-alpha-workspaces;
+  registrationConfig = {
+    services.openshell.gateways.alpha = {
+      user = "alice";
+      workspaces.example = {
+        credentials.api.bookings = {
+          endpoints = [ "https://api.example.invalid" ];
+          binaries = [ "/usr/bin/curl" ];
+          credentialFile = "/run/secrets/bookings";
+        };
+        credentials.inference.model = {
+          api = "openai-completions";
+          binaries = [ "/usr/bin/agent" ];
+          server.endpoint = "https://model.example.invalid/v1";
+          credentialFile = "/run/secrets/model";
+        };
+      };
+    };
+  };
+  registrations = (evaluate registrationConfig).config;
+  registeredWorkspace = registrations.services.openshell.gateways.alpha.workspaces.example;
+  invalidApi =
+    attributes:
+    rejects {
+      services.openshell.gateways.alpha = {
+        user = "alice";
+        workspaces.example.credentials.api.bookings = attributes;
+      };
+    };
   checks = [
     (force instance)
+    (force registrationConfig)
+    (registeredWorkspace.credentials.api.bookings.name == "bookings")
+    (registeredWorkspace.credentials.api.bookings.workspace == "\${openshell_workspace.example.ref}")
+    (lib.hasPrefix "OPENSHELL_CREDENTIAL_" registeredWorkspace.credentials.api.bookings.credential_env)
+    (builtins.stringLength registeredWorkspace.credentials.api.bookings.credential_env <= 63)
+    (lib.hasPrefix "OPENSHELL_CREDENTIAL_" registeredWorkspace.credentials.inference.model.server.credential_env)
+    (registeredWorkspace.credentials.inference.model.server.type == "inference_server")
+    (
+      builtins.length registrations.systemd.user.services.openshell-alpha-workspaces.serviceConfig.LoadCredential
+      == 2
+    )
+    (
+      registrations.systemd.user.paths.openshell-alpha-credentials.pathConfig.PathChanged == [
+        "/run/secrets/bookings"
+        "/run/secrets/model"
+      ]
+    )
+    (invalidApi { credentialFile = "/nix/store/plain-secret"; })
+    (invalidApi { credentialFile = "relative-secret"; })
+    (invalidApi { credentialFile = "/run/secrets/../secret"; })
+    (invalidApi { credentialFile = "${pkgs.coreutils}/secret"; })
+    (invalidApi { endpoints = 123; })
+    (invalidApi { credential = "must-not-be-inline"; })
+    (invalidApi { credential_digest = "computed-only"; })
+    (invalidApi { count = 2; })
+    (invalidApi { for_each = [ "one" ]; })
+    (invalidApi { provider = "openshell.other"; })
     (lib.filter (lib.hasPrefix "openshell-") (builtins.attrNames empty.systemd.user.services) == [ ])
     (lib.filter (lib.hasPrefix "openshell-") (builtins.attrNames disabled.systemd.user.services) == [ ])
     (one.services.openshell.gateways.alpha.workspaces.example.name == "example")
@@ -141,7 +196,7 @@ assert lib.all (check: check) checks;
 pkgs.runCommand "openshell-module-options"
   {
     nativeBuildInputs = [
-      one.services.openshell.opentofuPackage
+      registrations.services.openshell.opentofuPackage
       pkgs.jq
     ];
   }
@@ -150,7 +205,7 @@ pkgs.runCommand "openshell-module-options"
     mkdir -p "$HOME" project
     export TF_IN_AUTOMATION=1
     cd project
-    cp ${builtins.head one.systemd.user.services.openshell-alpha-workspaces.restartTriggers} main.tf.json
+    cp ${builtins.head registrations.systemd.user.services.openshell-alpha-workspaces.restartTriggers} main.tf.json
     tofu init -backend=false -input=false
     tofu validate
     mkdir -p "$out"

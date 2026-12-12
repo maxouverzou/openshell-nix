@@ -57,7 +57,19 @@ Importing the module alone starts nothing.
       user = "alice";
       # port = 17670; # default, loopback TLS
       workspaces = {
-        development = { };
+        development = {
+          credentials.api.bookings = {
+            endpoints = [ "https://api.example.com" ];
+            binaries = [ "/usr/bin/curl" ];
+            credentialFile = "/run/secrets/bookings";
+          };
+          credentials.inference.model = {
+            api = "openai-completions";
+            binaries = [ "/usr/bin/agent" ];
+            server.endpoint = "https://models.example.com/v1";
+            credentialFile = "/run/secrets/model";
+          };
+        };
         research = {
           name = "research-team";
         };
@@ -81,13 +93,28 @@ options remain available. Singleton resources reject OpenTofu `count`, `for_each
 and provider aliases. The [module implementation](nix/modules/openshell.nix)
 declares the host options.
 
+Each workspace can declare `credentials.api` and `credentials.inference` registrations using the generated
+`openshell_api` and `openshell_inference` types. Registration names default to
+attribute keys. The module supplies the gateway and workspace references.
+`binaries` must list the executable paths allowed to use each registration inside
+a sandbox. Registration alone does not attach a provider to a sandbox.
+
+`credentialFile` names a plain-text API key file outside the Nix store. The file
+must be readable by the gateway owner. The module uses systemd `LoadCredential`
+and exports the key to OpenTofu through a generated environment variable. Keys
+never enter generated configuration or OpenTofu state. Empty files fail closed,
+and trailing newlines are removed. Other registration fields, including API
+endpoint rules, retain their generated types.
+
 `openshell-<name>-workspaces.service` is a user-scoped oneshot ordered after and
 requiring that gateway. It runs OpenTofu in `stateDir/<name>/`, which is private
 to the gateway owner. State, backups, plugin metadata, and the lockfile persist
-there. Successful applies record the configuration. Unchanged configurations skip
-OpenTofu across service restarts and reboots. Changed configurations restart the
-service during NixOS activation. Failed applies leave no success marker and can
-be retried.
+there. Successful applies record the configuration and private credential
+fingerprints. Unchanged configurations and credentials skip OpenTofu across
+service restarts and reboots. Changed configurations restart the service during
+NixOS activation. A user path unit watches credential files and triggers a refresh
+when a file changes or appears. A failed OpenTofu apply leaves no success marker
+and can be retried. Missing credential files fail before OpenTofu runs.
 
 The service uses Tofunix to generate the OpenTofu configuration. It runs wrapped
 OpenTofu directly in the persistent directory rather than through `mkCli`'s
@@ -127,10 +154,10 @@ nix build path:.#checks.x86_64-linux.openshell-workspaces --no-link
 nix build path:.#checks.x86_64-linux.openshell-workspaces-live --no-link
 ```
 
-
 The fixture VM covers lifecycle behavior and failure recovery. The live VM uses
 the packaged gateway, rootless Podman driver, and provider to create a workspace
-over mTLS and retain state on attempted workspace removal.
+and API/inference registrations over mTLS. It verifies secret rotation, missing
+secret recovery, and retained state on attempted workspace removal.
 
 ## MicroVM runtime bundle
 

@@ -21,7 +21,11 @@ def calls():
 
 machine.wait_for_unit("user@1000.service")
 machine.wait_for_unit("user@1001.service")
-machine.wait_until_succeeds(user("systemctl --user is-active openshell-alpha-workspaces"), timeout=60)
+with subtest("credentials first provisioned after boot trigger automatic recovery"):
+    machine.wait_until_succeeds(user("systemctl --user is-failed openshell-alpha-workspaces"), timeout=60)
+    machine.succeed("test ! -f /var/lib/openshell-test/alpha/terraform.tfstate")
+    machine.succeed("install -d -m 0755 /var/lib/openshell-late-secrets; printf 'fixture-late-key\\n' > /var/lib/openshell-late-secrets/key; chown alice:users /var/lib/openshell-late-secrets/key; chmod 0400 /var/lib/openshell-late-secrets/key")
+    machine.wait_until_succeeds(user("systemctl --user is-active openshell-alpha-workspaces"), timeout=60)
 machine.wait_until_succeeds(user("systemctl --user is-active openshell-beta-workspaces", "bob", 1001))
 
 with subtest("gateway ordering, private persistent state and typed workspace configuration"):

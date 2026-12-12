@@ -1,5 +1,9 @@
 { pkgs }:
 let
+  credential = {
+    env = "OPENSHELL_CREDENTIAL_TEST";
+    file = "/runtime-only/test-key";
+  };
   runner =
     generation:
     let
@@ -12,6 +16,7 @@ let
         lib = pkgs.lib;
         tofuConfig = configuration;
         applyInputs = configuration;
+        credentials = [ credential ];
       }
     );
   tofu = pkgs.writeShellScriptBin "tofu" ''
@@ -19,6 +24,7 @@ let
     case "$1" in
       init) mkdir -p .terraform ;;
       apply)
+        test -n "$OPENSHELL_CREDENTIAL_TEST"
         printf 'apply\n' >> applies
         if test -e fail-next; then
           rm fail-next
@@ -43,7 +49,9 @@ pkgs.runCommand "openshell-apply-runner"
   ''
     set -euo pipefail
     umask 0077
-    mkdir state
+    mkdir credentials state
+    export CREDENTIALS_DIRECTORY="$PWD/credentials"
+    printf 'first-fixture-key\n' > "$CREDENTIALS_DIRECTORY/${credential.env}"
     cd state
 
     ${runner "a"}
@@ -57,11 +65,28 @@ pkgs.runCommand "openshell-apply-runner"
     test "$(wc -l < applies)" -eq 2
     test -s terraform.tfstate
     test ! -e .applied-config
+    test ! -e .applied-credentials
+    test ! -e .credentials-current.tmp
     ${runner "a"}
     test "$(wc -l < applies)" -eq 3
     cmp terraform.tfstate ${
       pkgs.writeText "expected-runner-a.json" (builtins.toJSON { generation = "a"; })
     }
 
+    printf 'rotated-fixture-key\n' > "$CREDENTIALS_DIRECTORY/${credential.env}"
+    ${runner "a"}
+    test "$(wc -l < applies)" -eq 4
+    ${runner "a"}
+    test "$(wc -l < applies)" -eq 4
+
+    # Invalid input never invokes OpenTofu or overwrites an existing state.
+    : > "$CREDENTIALS_DIRECTORY/${credential.env}"
+    if ${runner "a"}; then exit 1; fi
+    test "$(wc -l < applies)" -eq 4
+    test ! -e .credentials-current.tmp
+    rm "$CREDENTIALS_DIRECTORY/${credential.env}"
+    if ${runner "a"}; then exit 1; fi
+    test "$(wc -l < applies)" -eq 4
+    test -s terraform.tfstate
     touch "$out"
   ''

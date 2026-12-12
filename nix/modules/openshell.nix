@@ -25,6 +25,8 @@ let
       state = "${cfg.stateDir}/${name}";
       account = config.users.users.${g.user} or { };
       workspaceConfig = workspaceModel.render g.workspaces;
+      credentials = workspaceConfig.credentials;
+      credentialFiles = lib.unique (map (credential: credential.file) credentials);
       settings = import ../runtime/gateway.nix {
         inherit lib g;
         port = g.port;
@@ -54,6 +56,7 @@ let
         builtins.toJSON {
           configuration = terraform.config.final;
           user = g.user;
+          credentialFiles = map (credential: { inherit (credential) env file; }) credentials;
         }
       );
     in
@@ -172,6 +175,7 @@ let
           WorkingDirectory = state;
           UMask = "0077";
           TimeoutStartSec = 300;
+          LoadCredential = map (credential: "${credential.env}:${credential.file}") credentials;
           UnsetEnvironment = [
             "TF_WORKSPACE"
             "TF_DATA_DIR"
@@ -186,8 +190,28 @@ let
             lib
             applyInputs
             tofuConfig
+            credentials
             ;
         };
+      };
+      systemd.user.paths."${base}-credentials" = lib.mkIf (credentials != [ ]) {
+        description = "Watch OpenShell credentials for ${name}";
+        wantedBy = [ "default.target" ];
+        unitConfig.ConditionUser = g.user;
+        pathConfig = {
+          PathChanged = credentialFiles;
+          Unit = "${base}-credentials-refresh.service";
+        };
+      };
+      systemd.user.services."${base}-credentials-refresh" = lib.mkIf (credentials != [ ]) {
+        description = "Refresh OpenShell registrations after credential rotation for ${name}";
+        unitConfig.ConditionUser = g.user;
+        serviceConfig = {
+          Type = "oneshot";
+        };
+        script = ''
+          exec ${pkgs.systemd}/bin/systemctl --user restart ${base}-workspaces.service
+        '';
       };
     };
   instances = map (name: mkGateway name enabled.${name}) names;
@@ -299,5 +323,6 @@ in
       '';
     };
     systemd.user.services = lib.mkMerge (map (instance: instance.systemd.user.services) instances);
+    systemd.user.paths = lib.mkMerge (map (instance: instance.systemd.user.paths) instances);
   };
 }

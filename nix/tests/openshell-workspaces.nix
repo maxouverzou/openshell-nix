@@ -54,7 +54,11 @@ pkgs.testers.runNixOSTest {
           package = gateway;
           gatewayPackage = gateway;
           driverPackage = gateway;
-          workspaces.first = { };
+          workspaces.first.credentials.api.late = {
+            endpoints = [ "https://api.example.invalid" ];
+            binaries = [ "/bin/sleep" ];
+            credentialFile = "/var/lib/openshell-late-secrets/key";
+          };
         };
         beta = {
           user = "bob";
