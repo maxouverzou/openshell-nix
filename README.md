@@ -142,6 +142,57 @@ This replaces the previous Python-based module. The `enrollment`, `providers`,
 `profiles`, `policies`, and `imageArchives` options no longer exist. Existing
 CLI registrations, images, and runtime data are not removed.
 
+### Sandboxes
+
+Each workspace can declare `sandboxes` using the generated `openshell_sandbox`
+resource type. The module supplies the gateway, workspace, owner, and default
+sandbox name. `credentials.api` and `credentials.inference` select registrations
+from that workspace. An empty selection attaches no credentials. Unknown names
+fail evaluation. The upstream `providers` field remains available for explicit
+provider references.
+
+Caution: removing or replacing a sandbox deletes its files and conversation
+history. Keep durable data on mounted storage. Set `lifecycle.prevent_destroy = true`
+to block destructive changes. Disabling a gateway retains its resources instead.
+
+Replace `<agent-image>` with an image containing `/usr/bin/agent` and `/usr/bin/curl`:
+
+```nix
+services.openshell.gateways.personal.workspaces.development.sandboxes.worker = {
+  image = "<agent-image>";
+  launch = {
+    command = [ "/usr/bin/agent" ];
+    environment = { }; # nonsecret values only
+    binaries = [ "/usr/bin/agent" "/usr/bin/curl" ];
+    policy = { version = 1; network_policies = { }; };
+    metadata = { };
+  };
+  credentials.api = [ "bookings" ];
+  credentials.inference = [ "model" ];
+  policy.explicit = {
+    version = 1;
+    filesystem_policy = {
+      read_only = [ "/bin" "/usr" "/lib" "/lib64" "/etc" "/proc" "/dev/urandom" ];
+      read_write = [ "/tmp" "/sandbox" ];
+    };
+  };
+};
+```
+
+`launch` is the structured, nonsecret form of the launch configuration; the
+module serializes it to the upstream `launch_json` field. Existing declarations
+may continue to set `launch_json` directly, but do not set both forms. Neither
+form is a place for secrets. `policy.explicit` supplies this sandbox's
+explicit policy. OpenShell adds the network grants for attached credential
+registrations. Policy definitions can be reused as Nix values, but each sandbox
+receives its own policy. CPU, memory, GPU, service, driver, and lifecycle settings
+retain their generated provider types.
+
+Sandbox creation requires access to the workload and trusted runtime images,
+unless the operator already loaded them into the owner's Podman store. The
+module does not build or preload images. This example declares a workload, not
+a Fabric agent.
+
 ## Disposable NixOS validation
 
 These checks cover our configuration and deployment wiring without changing host
@@ -158,6 +209,9 @@ The fixture VM covers lifecycle behavior and failure recovery. The live VM uses
 the packaged gateway, rootless Podman driver, and provider to create a workspace
 and API/inference registrations over mTLS. It verifies secret rotation, missing
 secret recovery, and retained state on attempted workspace removal.
+See the
+[identity and migration guide](nix/IDENTITY.md) before renaming declarations or
+moving persistent state.
 
 ## MicroVM runtime bundle
 

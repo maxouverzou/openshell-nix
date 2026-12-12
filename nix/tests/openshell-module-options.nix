@@ -45,10 +45,50 @@ let
       };
     }).config;
   unit = one.systemd.user.services.openshell-alpha-workspaces;
+  sandboxSpec = {
+    image = "docker.io/library/alpine@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    launch_json = builtins.toJSON {
+      command = [ "/usr/bin/agent" ];
+      environment = { };
+      policy = {
+        version = 1;
+        network_policies = { };
+      };
+      binaries = [
+        "/usr/bin/agent"
+        "/usr/bin/curl"
+      ];
+      metadata = { };
+    };
+  };
   registrationConfig = {
     services.openshell.gateways.alpha = {
       user = "alice";
       workspaces.example = {
+        sandboxes.agent = sandboxSpec // {
+          credentials.api = [ "bookings" ];
+          credentials.inference = [ "model" ];
+          cpu = "1";
+          memory = "512Mi";
+          policy.explicit = {
+            version = 1;
+            filesystem_policy = {
+              read_only = [ "/usr" ];
+              read_write = [ "/tmp" ];
+            };
+          };
+        };
+        sandboxes.isolated = sandboxSpec;
+        sandboxes.structured = {
+          image = sandboxSpec.image;
+          launch = {
+            command = [ "/usr/bin/agent" ];
+            environment.MODE = "safe";
+            binaries = [ "/usr/bin/agent" ];
+            policy.version = 1;
+            metadata.team = "research";
+          };
+        };
         credentials.api.bookings = {
           endpoints = [ "https://api.example.invalid" ];
           binaries = [ "/usr/bin/curl" ];
@@ -73,9 +113,33 @@ let
         workspaces.example.credentials.api.bookings = attributes;
       };
     };
+  invalidSandbox =
+    attributes:
+    rejects {
+      imports = [ registrationConfig ];
+      services.openshell.gateways.alpha.workspaces.example.sandboxes.agent = attributes;
+    };
   checks = [
     (force instance)
     (force registrationConfig)
+    (registeredWorkspace.sandboxes.agent.name == "agent")
+    (registeredWorkspace.sandboxes.agent.owner == "\${openshell_workspace.example.owner}")
+    (registeredWorkspace.sandboxes.agent.workspace == "\${openshell_workspace.example.ref}")
+    (
+      registeredWorkspace.sandboxes.agent.providers == [
+        "\${openshell_api.w7_example_bookings.ref}"
+        "\${openshell_inference.w7_example_model.ref}"
+      ]
+    )
+    (invalidSandbox { credentials.api = lib.mkForce [ "missing" ]; })
+    (invalidSandbox { image = lib.mkForce 123; })
+    (invalidSandbox { policy.explicit.version = lib.mkForce "not-a-number"; })
+    (invalidSandbox { id = "computed-only"; })
+    (invalidSandbox { unknown = true; })
+    (invalidSandbox { count = 2; })
+    (invalidSandbox { for_each = [ "one" ]; })
+    (invalidSandbox { provider = "openshell.other"; })
+    (invalidSandbox { launch = { command = [ "/bin/true" ]; }; launch_json = "{}"; })
     (registeredWorkspace.credentials.api.bookings.name == "bookings")
     (registeredWorkspace.credentials.api.bookings.workspace == "\${openshell_workspace.example.ref}")
     (lib.hasPrefix "OPENSHELL_CREDENTIAL_" registeredWorkspace.credentials.api.bookings.credential_env)
@@ -208,6 +272,11 @@ pkgs.runCommand "openshell-module-options"
     cp ${builtins.head registrations.systemd.user.services.openshell-alpha-workspaces.restartTriggers} main.tf.json
     tofu init -backend=false -input=false
     tofu validate
+    jq -e '[.resource.openshell_sandbox[] | to_entries[] | .value] as $sandboxes |
+      ($sandboxes | length == 3) and
+      ($sandboxes | map(select(.name == "structured"))[0].launch_json | fromjson | .command == ["/usr/bin/agent"]) and
+      ($sandboxes | map(select(.name == "agent"))[0].providers | length == 2) and
+      ($sandboxes | map(select(.name == "isolated"))[0] | has("providers") | not)' main.tf.json
     mkdir -p "$out"
     cp main.tf.json "$out/"
   ''

@@ -30,6 +30,7 @@ machine.wait_until_succeeds(user("systemctl --user is-active openshell-beta-work
 
 with subtest("gateway ordering, private persistent state and typed workspace configuration"):
     assert calls() == ["init", "apply"]
+    machine.succeed("jq -e '.openshell_sandbox[0].w5_first_worker.name == \"worker\"' /var/lib/openshell-test/alpha/terraform.tfstate")
     machine.succeed("test $(stat -c %a /var/lib/openshell-test/alpha) = 700")
     machine.succeed("test $(stat -c %U /var/lib/openshell-test/alpha) = alice")
     machine.fail(user("cat /var/lib/openshell-test/beta/terraform.tfstate"))
@@ -78,3 +79,11 @@ with subtest("activation creates a new state path before reloading user units"):
     assert new_calls == ["init", "apply"], new_calls
     machine.succeed("test $(stat -c %a /var/lib/openshell-new-state/alpha) = 700")
     machine.succeed("test -s /var/lib/openshell-test/alpha/terraform.tfstate")
+
+with subtest("sandbox removal changes the configuration without deleting its workspace"):
+    machine.succeed("/run/booted-system/specialisation/new-state-without-sandbox/bin/switch-to-configuration test")
+    machine.wait_until_succeeds(user("systemctl --user is-active openshell-alpha-workspaces"))
+    new_calls = machine.succeed("cat /var/lib/openshell-new-state/alpha/calls").splitlines()
+    assert new_calls == ["init", "apply"] * 2, new_calls
+    machine.succeed("jq -e 'has(\"openshell_sandbox\") | not' /var/lib/openshell-new-state/alpha/terraform.tfstate")
+    machine.succeed("jq -e '.openshell_workspace | length == 1' /var/lib/openshell-new-state/alpha/terraform.tfstate")

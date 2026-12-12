@@ -59,6 +59,26 @@ pkgs.testers.runNixOSTest {
             binaries = [ "/bin/sleep" ];
             credentialFile = "/var/lib/openshell-late-secrets/key";
           };
+          workspaces.first.sandboxes.worker = {
+            image = "fixture@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            launch_json = builtins.toJSON {
+              command = [
+                "/bin/sleep"
+                "infinity"
+              ];
+              environment = { };
+              policy = {
+                version = 1;
+                network_policies = { };
+              };
+              binaries = [ "/bin/sleep" ];
+              metadata = { };
+            };
+            policy.explicit = {
+              version = 1;
+              filesystem_policy.read_write = [ "/tmp" ];
+            };
+          };
         };
         beta = {
           user = "bob";
@@ -82,6 +102,10 @@ pkgs.testers.runNixOSTest {
     specialisation.disabled.configuration.services.openshell.gateways.alpha.enable = false;
     specialisation.new-state.configuration.services.openshell.stateDir =
       lib.mkForce "/var/lib/openshell-new-state";
+    specialisation.new-state-without-sandbox.configuration = {
+      services.openshell.stateDir = lib.mkForce "/var/lib/openshell-new-state";
+      services.openshell.gateways.alpha.workspaces.first.sandboxes = lib.mkForce { };
+    };
     virtualisation.memorySize = 2048;
   };
   testScript = builtins.readFile ./openshell-workspaces.py;

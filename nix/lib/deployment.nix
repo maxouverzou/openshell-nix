@@ -49,6 +49,7 @@ let
         ];
       }
     );
+  sandboxModel = import ./sandboxes.nix { inherit lib schema resourceKey; };
   runtimePath =
     path:
     lib.hasPrefix "/" path
@@ -62,6 +63,11 @@ in
   type = tofunixSchema.extendResource "openshell_workspace" (
     { name, ... }: {
       options = {
+        sandboxes = lib.mkOption {
+          type = sandboxModel.type name;
+          default = { };
+          description = "Typed sandbox resources. Removal or replacement deletes sandbox files and history.";
+        };
         credentials.api = lib.mkOption {
           type = registrations "api" name;
           default = { };
@@ -127,14 +133,16 @@ in
           tofunixSchema.clean (
             builtins.removeAttrs w [
               "credentials"
+              "sandboxes"
             ]
           )
         ) workspaces;
         openshell_api = resourcesFor "api";
         openshell_inference = resourcesFor "inference";
+        openshell_sandbox = tofunixSchema.resources (sandboxModel.render workspaces);
       };
       inherit credentials;
-      assertions = [
+      assertions = sandboxModel.assertions workspaces ++ [
         {
           assertion =
             lib.all (
