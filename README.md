@@ -4,6 +4,8 @@ Nix packages for [OpenShell](https://github.com/ai-openshell/openshell), pinned 
 
 ## Packages
 
+Package assembly is in `nix/packages/default.nix`; release and runtime pins are in `nix/releases.nix`. OpenShell binaries target Linux; the bundled VM runtime targets x86_64 Linux.
+
 The default package remains the CLI. Components are separate packages, so building
 one does not build every binary in the workspace.
 

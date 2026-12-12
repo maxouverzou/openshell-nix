@@ -1,28 +1,36 @@
-{ lib
-, stdenv
-, fetchurl
-, autoPatchelfHook
-, zstd
-, binutils
-, python3
-, gcc-unwrapped
-, openshellSandboxGuest
-, openshellVmInitGuest
-, openshellSupervisor
+{
+  lib,
+  stdenv,
+  fetchurl,
+  autoPatchelfHook,
+  zstd,
+  binutils,
+  python3,
+  gcc-unwrapped,
+  openshellSandboxGuest,
+  openshellVmInitGuest,
+  openshellSupervisor,
 }:
 
 # Experimental: this upstream release predates v0.1.5's libkrunfw pin.
-# Its provenance.json is preserved below; do not silently refresh this hash.
+# Its provenance.json is validated below; do not silently refresh this hash.
+let
+  runtime = (import ./nix/releases.nix).openshell.vmRuntime;
+in
 stdenv.mkDerivation {
   pname = "openshell-vm-runtime-bundle";
-  version = "0.1.5-runtime-2026-09-21";
+  inherit (runtime) version;
 
   src = fetchurl {
-    url = "https://github.com/ai-openshell/openshell/releases/download/vm-runtime/vm-runtime-linux-x86_64.tar.zst";
-    hash = "sha256-mZwSUhs9IZ0pPLxzVs4AbRLdYWkUlHwP4lmfsbeiUGw=";
+    inherit (runtime) url hash;
   };
 
-  nativeBuildInputs = [ autoPatchelfHook zstd binutils python3 ];
+  nativeBuildInputs = [
+    autoPatchelfHook
+    zstd
+    binutils
+    python3
+  ];
   buildInputs = [ gcc-unwrapped.lib ];
   sourceRoot = ".";
   unpackPhase = ''
@@ -58,9 +66,9 @@ stdenv.mkDerivation {
     import json
     from pathlib import Path
     provenance = json.loads(Path('provenance.json').read_text())
-    assert provenance['platform'] == 'linux-x86_64'
-    assert provenance['kernel_version'] == 'linux-6.12.109'
-    assert provenance['umoci_version'] == 'v0.6.0'
+    assert provenance['platform'] == '${runtime.provenancePlatform}'
+    assert provenance['kernel_version'] == '${runtime.kernelVersion}'
+    assert provenance['umoci_version'] == '${runtime.umociVersion}'
     ctypes.CDLL(str(Path('payload/libkrunfw.so.5').resolve()), mode=ctypes.RTLD_GLOBAL)
     krun = ctypes.CDLL(str(Path('payload/libkrun.so').resolve()))
     for symbol in ['krun_init_log', 'krun_create_ctx', 'krun_free_ctx',
@@ -89,6 +97,10 @@ stdenv.mkDerivation {
   meta = {
     description = "Experimental upstream VM runtime with OpenShell guest and host helpers";
     platforms = [ "x86_64-linux" ];
-    license = with lib.licenses; [ asl20 lgpl2Only lgpl21Only ];
+    license = with lib.licenses; [
+      asl20
+      lgpl2Only
+      lgpl21Only
+    ];
   };
 }
