@@ -21,6 +21,10 @@ in
     inherit pkgs;
     openshellModule = self.nixosModules.default;
   };
+  openshell-sandboxes-live = import ./tests/openshell-sandboxes-live.nix {
+    inherit pkgs;
+    openshellModule = self.nixosModules.default;
+  };
   openshell-module-options = import ./tests/openshell-module-options.nix {
     inherit pkgs;
     openshellModule = self.nixosModules.default;

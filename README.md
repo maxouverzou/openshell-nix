@@ -203,12 +203,15 @@ nix build path:.#checks.x86_64-linux.openshell-module-options --no-link
 nix build path:.#checks.x86_64-linux.openshell-apply-runner --no-link
 nix build path:.#checks.x86_64-linux.openshell-workspaces --no-link
 nix build path:.#checks.x86_64-linux.openshell-workspaces-live --no-link
+nix build path:.#checks.x86_64-linux.openshell-sandboxes-live --no-link
 ```
 
 The fixture VM covers lifecycle behavior and failure recovery. The live VM uses
 the packaged gateway, rootless Podman driver, and provider to create a workspace
 and API/inference registrations over mTLS. It verifies secret rotation, missing
-secret recovery, and retained state on attempted workspace removal.
+secret recovery, and retained state on attempted workspace removal. A separate
+sandbox smoke check confirms that a declared workload starts and that removal
+preserves its workspace.
 See the
 [identity and migration guide](nix/IDENTITY.md) before renaming declarations or
 moving persistent state.
