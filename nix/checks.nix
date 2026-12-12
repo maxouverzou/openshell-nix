@@ -27,4 +27,8 @@ in
     python3 ${../tests/providers-reconcile.py}
     touch "$out"
   '';
+  terraform-provider-openshell = packages.terraform-provider-openshell.tests.init;
+  release-compatibility = import ./tests/release-compatibility.nix {
+    inherit pkgs packages;
+  };
 }

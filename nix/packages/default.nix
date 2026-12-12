@@ -6,6 +6,7 @@ let
   system = pkgs.stdenv.hostPlatform.system;
   linux = lib.hasSuffix "-linux" system;
   cli = pkgs.callPackage ../../package.nix { };
+  provider = pkgs.callPackage ../terraform-provider-openshell.nix { };
   mkComponent =
     name: description:
     cli.override {
@@ -55,8 +56,12 @@ let
     openshell-driver-kubernetes-secrets = mkComponent "openshell-driver-kubernetes-secrets" "OpenShell Kubernetes Secrets credential driver";
     openshell-driver-vault = mkComponent "openshell-driver-vault" "OpenShell Vault credential driver";
   };
+  providerPackages = {
+    terraform-provider-openshell = provider;
+  };
 in
-lib.optionalAttrs linux linuxPackages
+providerPackages
+// lib.optionalAttrs linux linuxPackages
 // lib.optionalAttrs (system == "x86_64-linux") {
   openshell-vm-runtime-bundle = vmRuntimeBundle;
   openshell-driver-vm-bundled =

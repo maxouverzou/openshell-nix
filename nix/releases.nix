@@ -23,4 +23,12 @@
       umociVersion = "v0.6.0";
     };
   };
+  provider = {
+    revision = "4be553fef93cf3ddc1dcf6a84791f7127ed26a3f";
+    version = "0.1.0-dev.4be553fef93c";
+    sourceHash = "sha256-6Aj8p9XLXJZ5jtofJaSxxvCEsRRfzXL5763Q0G2kKR8=";
+    cargoHash = "sha256-w1UlBOyzV/8ikGbjne524stmsOnDSSbkNbjj2tYgoKU=";
+    openshellRevision = "2b9b535669d7348d109ca3193a8114eb30d53435";
+    openshellVersion = "0.1.12";
+  };
 }
