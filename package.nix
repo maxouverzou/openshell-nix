@@ -12,6 +12,7 @@
 , openssh
 , cacert
 , coreutils
+, util-linux
 , sqlite
 , z3
 , cargoPackage ? "openshell-cli"
@@ -23,12 +24,12 @@
 , needsVmRuntime ? cargoPackage == "openshell-driver-vm"
 }:
 let
-  version = "0.1.9";
+  version = "0.1.12";
   upstreamSrc = fetchFromGitHub {
-    owner = "NVIDIA";
-    repo = "OpenShell";
+    owner = "ai-openshell";
+    repo = "openshell";
     rev = "v${version}";
-    hash = "sha256-KqCjfCsOS4NywZblv5JnnkE+3I0TNXt+F77hE20ZTiA=";
+    hash = "sha256-60jQVGYOa7CeOIbO9hTiN9cx4wB09ANyk9GFYdu+LRQ=";
   };
   # Release archives retain the workspace's placeholder version. Stamp both
   # manifests before vendoring so --frozen sees a consistent lockfile, binaries
@@ -50,7 +51,11 @@ rustPlatform.buildRustPackage ({
 
   inherit src;
 
-  cargoLock.lockFile = "${src}/Cargo.lock";
+  cargoLock = {
+    lockFile = "${src}/Cargo.lock";
+    # Upstream pins its Cedar fork rather than the crates.io release.
+    outputHashes."cedar-policy-4.13.0" = "sha256-1kRJF5WwdVk/rR2949K3VeR2uRScKz3MdHt+B3ukuRw=";
+  };
   cargoBuildFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags;
   cargoTestFlags = [ "-p" cargoPackage ] ++ cargoExtraFlags;
 
@@ -60,7 +65,8 @@ rustPlatform.buildRustPackage ({
   buildInputs = [ openssl zlib ] ++ lib.optionals (cargoPackage == "openshell-gateway") [ sqlite z3 ];
   # The CLI only pulls in openshell-server as a dev-dependency.
   checkInputs = lib.optionals (cargoPackage == "openshell-cli") [ sqlite z3 ];
-  nativeCheckInputs = [ git openssh ];
+  nativeCheckInputs = [ git openssh ]
+    ++ lib.optionals (cargoPackage == "openshell-sandbox") [ util-linux ];
   preCheck = ''
     export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
   '' + lib.optionalString (cargoPackage == "openshell-supervisor") ''
@@ -102,10 +108,21 @@ rustPlatform.buildRustPackage ({
   meta = {
     inherit description mainProgram;
     broken = needsVmRuntime && vmRuntimeCompressedDir == null;
-    homepage = "https://github.com/NVIDIA/OpenShell";
+    homepage = "https://github.com/ai-openshell/openshell";
     license = lib.licenses.asl20;
     platforms = lib.platforms.linux;
   };
+} // lib.optionalAttrs (cargoPackage == "openshell-driver-vm") {
+  postPatch = ''
+    # This host-driver integration test needs optional compute-driver crates;
+    # the guest init is intentionally built without that feature.
+    cat >> crates/openshell-driver-vm/Cargo.toml <<'EOF'
+
+    [[test]]
+    name = "serve_configure"
+    required-features = ["compute-driver"]
+    EOF
+  '';
 } // lib.optionalAttrs (cargoPackage == "openshell-gateway") {
   # The preflight integration fixtures clear PATH, so their sleep commands
   # must use an absolute path available in the Nix build sandbox.
@@ -114,12 +131,8 @@ rustPlatform.buildRustPackage ({
       --replace-fail '/bin/sleep' '${coreutils}/bin/sleep'
   '';
 } // lib.optionalAttrs (cargoPackage == "openshell-sandbox") {
-  # Isolate the closed-FD probe from concurrent tests and broker threads,
-  # while preserving its strict EBADF assertion and seccomp mediation.
-  patches = [
-    ./patches/sandbox-closed-socket-test.patch
-    ./patches/sandbox-musl-tests.patch
-  ];
+  # The closed-FD test isolation fix is upstream as of 0.1.12.
+  patches = [ ./patches/sandbox-musl-tests.patch ];
 
   # These executable paths occur only in test code. Keep production sandbox
   # paths and policy fixtures unchanged, and do not rely on the tests' PATH:
@@ -135,7 +148,11 @@ rustPlatform.buildRustPackage ({
     substituteInPlace crates/openshell-sandbox/src/boundary_server.rs \
       --replace-fail 'program: "/bin/sleep"' 'program: "${coreutils}/bin/sleep"' \
       --replace-fail 'program: "/bin/true"' 'program: "${coreutils}/bin/true"' \
-      --replace-fail 'program: "/bin/false"' 'program: "${coreutils}/bin/false"'
+      --replace-fail 'program: "/bin/false"' 'program: "${coreutils}/bin/false"' \
+      --replace-fail '/usr/bin/setsid /bin/sleep' '${util-linux}/bin/setsid ${coreutils}/bin/sleep'
+
+    substituteInPlace crates/openshell-sandbox/src/boundary_io.rs \
+      --replace-fail 'Command::new("/bin/sleep")' 'Command::new("${coreutils}/bin/sleep")'
 
     substituteInPlace crates/openshell-sandbox/src/linux/child_seccomp.rs \
       --replace-fail 'Command::new("/bin/true")' 'Command::new("${coreutils}/bin/true")'

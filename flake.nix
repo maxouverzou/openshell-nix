@@ -44,6 +44,7 @@
                 # libclang is loaded by build-time bindgen, not by the guest.
                 libclang = pkgs.buildPackages.libclang;
                 coreutils = pkgs.buildPackages.coreutils;
+                util-linux = pkgs.buildPackages.util-linux;
               }
               // extra
             );
@@ -144,8 +145,8 @@
                 touch "$out"
               '';
           release-identity = pkgs.runCommand "openshell-release-identity" { } ''
-            test "$(${packages.openshell}/bin/openshell --version)" = 'openshell 0.1.9'
-            test "$(${packages.openshell-gateway}/bin/openshell-gateway --version)" = 'openshell-gateway 0.1.9'
+            test "$(${packages.openshell}/bin/openshell --version)" = 'openshell 0.1.12'
+            test "$(${packages.openshell-gateway}/bin/openshell-gateway --version)" = 'openshell-gateway 0.1.12'
             touch "$out"
           '';
         };

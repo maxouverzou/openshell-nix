@@ -1,6 +1,6 @@
 # OpenShell on Nix
 
-Nix packages for [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell), pinned to v0.1.9.
+Nix packages for [OpenShell](https://github.com/ai-openshell/openshell), pinned to v0.1.12.
 
 ## Packages
 
@@ -292,7 +292,7 @@ state. If a mutation succeeds but its response or ownership write fails, the
 outcome is uncertain: inspect the gateway and deliberately resolve the ownership
 conflict before retrying. Do not delete ownership records casually.
 
-Profile definitions use the v0.1.9 JSON profile schema, are keyed by matching
+Profile definitions use the v0.1.12 JSON profile schema, are keyed by matching
 `id`, and must not include `resource_version`: the reconciler imports absent
 profiles and supplies the current version for updates. It refuses to take over
 existing unmanaged profiles, and detects modifications to the exported managed
@@ -418,8 +418,8 @@ bundle.
 ### Experimental upstream bundle (Linux x86_64)
 
 This flake can assemble a bundle using the prebuilt libraries and static umoci
-from upstream's [vm-runtime release](https://github.com/NVIDIA/OpenShell/releases/tag/vm-runtime),
-plus locally built v0.1.9 helpers:
+from upstream's [vm-runtime release](https://github.com/ai-openshell/openshell/releases/tag/vm-runtime),
+plus locally built v0.1.12 helpers:
 
 ```sh
 nix build .#openshell-vm-runtime-bundle --out-link result-vm-runtime

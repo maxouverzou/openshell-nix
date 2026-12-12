@@ -18,7 +18,7 @@ stdenv.mkDerivation {
   version = "0.1.5-runtime-2026-09-21";
 
   src = fetchurl {
-    url = "https://github.com/NVIDIA/OpenShell/releases/download/vm-runtime/vm-runtime-linux-x86_64.tar.zst";
+    url = "https://github.com/ai-openshell/openshell/releases/download/vm-runtime/vm-runtime-linux-x86_64.tar.zst";
     hash = "sha256-mZwSUhs9IZ0pPLxzVs4AbRLdYWkUlHwP4lmfsbeiUGw=";
   };
 
