@@ -1,6 +1,6 @@
 # Package outputs
 
-`nix/packages/default.nix` assembles the flake packages and accepts `{ pkgs }`.
+`nix/packages/default.nix` assembles the flake packages and accepts `{ pkgs }` with an optional `tofunix` input.
 
 ## Platform support
 
@@ -10,6 +10,6 @@ The OpenShell command-line and component packages target Linux. The Terraform pr
 
 ## Release pins
 
-`nix/releases.nix` is the checked-in release contract for OpenShell, its container images, the NemoClaw provider and the experimental VM runtime. Keep the provider's OpenShell protobuf-source revision separate from the OpenShell release source.
+`nix/releases.nix` is the checked-in release contract for OpenShell, its container images, the NemoClaw provider and the experimental VM runtime. Keep the provider's OpenShell protobuf-source revision separate from the OpenShell release source. The generated provider options in `nix/generated/openshell-provider.nix` also depend on the pinned Tofunix input.
 
-Run `nix eval .#packages.<system>` to inspect package outputs. Run `nix build .#<package>` to build a package for the selected system.
+Run `nix eval .#packages.<system>` to inspect package outputs. Run `nix build .#<package>` to build a package for the selected system. The `package-platform-support` check evaluates the supported package sets without building their packages.

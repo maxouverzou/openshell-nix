@@ -8,6 +8,8 @@ Package assembly is in `nix/packages/default.nix`; release and runtime pins are 
 
 `terraform-provider-openshell` packages NemoClaw's OpenTofu provider for Linux and Apple Silicon Darwin, including a local provider mirror for offline initialization.
 
+The `openshell-provider-options` package generates typed Tofunix options. A [checked-in snapshot and regeneration guide](nix/generated/README.md) keep normal evaluation independent of provider builds.
+
 The default package remains the CLI. Components are separate packages, so building
 one does not build every binary in the workspace.
 

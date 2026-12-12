@@ -1,4 +1,4 @@
-{ pkgs, packages, self, nixpkgs }:
+{ pkgs, packages, self, nixpkgs, tofunix }:
 let
   openshellVersion = (import ./releases.nix).openshell.version;
 in
@@ -30,5 +30,11 @@ in
   terraform-provider-openshell = packages.terraform-provider-openshell.tests.init;
   release-compatibility = import ./tests/release-compatibility.nix {
     inherit pkgs packages;
+  };
+  openshell-provider-options = packages.openshell-provider-options.tests.types;
+  openshell-provider-options-freshness = packages.openshell-provider-options.tests.freshness;
+  package-platform-support = import ./tests/package-platforms.nix {
+    inherit nixpkgs tofunix;
+    runCommand = pkgs.runCommand;
   };
 }

@@ -1,5 +1,6 @@
 {
   pkgs,
+  tofunix ? null,
 }:
 let
   lib = pkgs.lib;
@@ -58,6 +59,11 @@ let
   };
   providerPackages = {
     terraform-provider-openshell = provider;
+  }
+  // lib.optionalAttrs (tofunix != null) {
+    openshell-provider-options = pkgs.callPackage ../openshell-provider-options.nix {
+      inherit provider tofunix;
+    };
   };
 in
 providerPackages

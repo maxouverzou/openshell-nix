@@ -1,0 +1,2 @@
+# Keep provider snapshots byte-identical to upstream generator output.
+nix/generated/*.nix -whitespace linguist-generated=true

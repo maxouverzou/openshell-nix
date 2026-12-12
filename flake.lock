@@ -16,7 +16,25 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "tofunix": "tofunix"
+      }
+    },
+    "tofunix": {
+      "locked": {
+        "dir": "lib",
+        "lastModified": 1796056905,
+        "narHash": "sha256-yyzgQVAp3zBpBxLLdJTJv8dlnTMvUTyh5PKMNIuZsWU=",
+        "owner": "TECHNOFAB",
+        "repo": "tofunix",
+        "rev": "e8da5ea143b839c0ac11b470d463e0e539318b51",
+        "type": "gitlab"
+      },
+      "original": {
+        "dir": "lib",
+        "owner": "TECHNOFAB",
+        "repo": "tofunix",
+        "type": "gitlab"
       }
     }
   },

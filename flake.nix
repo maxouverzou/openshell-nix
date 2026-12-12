@@ -2,11 +2,13 @@
   description = "openshell on nix";
 
   inputs.nixpkgs.url = "https://flakehub.com/f/NixOS/nixpkgs/0.1";
+  inputs.tofunix.url = "gitlab:TECHNOFAB/tofunix?dir=lib";
 
   outputs =
     {
       self,
       nixpkgs,
+      tofunix,
       ...
     }:
     let
@@ -27,7 +29,7 @@
       packageSet =
         pkgs:
         import ./nix/packages/default.nix {
-          inherit pkgs;
+          inherit pkgs tofunix;
         };
     in
     {
@@ -39,7 +41,7 @@
       checks.x86_64-linux = import ./nix/checks.nix {
         pkgs = import nixpkgs { system = "x86_64-linux"; };
         packages = self.packages.x86_64-linux;
-        inherit self nixpkgs;
+        inherit self nixpkgs tofunix;
       };
 
       devShells = forSystems (
