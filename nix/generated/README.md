@@ -36,6 +36,6 @@ The file is generated output. Do not edit or format it manually.
 
 The original build output uses a versioned filename. The update script copies that file unchanged to a stable filename, so internal imports do not depend on the provider version. It copies only the provider module, not the generated directory's `default.nix`.
 
-These options belong to Tofunix's module system, not directly to the host NixOS option namespace. The generated module needs the base Tofunix module, which supplies options such as `generated` and `terraform`. The snapshot itself does not deploy resources.
+These options belong to Tofunix's module system, not directly to the host NixOS option namespace. The generated module needs the base Tofunix module, which supplies options such as `generated` and `terraform`. The NixOS module reuses the generated workspace type and evaluates both modules together in a separate context to emit OpenTofu configuration. The snapshot itself does not deploy resources.
 
 Generator reference: [Tofunix usage](https://tofunix.projects.tf/usage/).

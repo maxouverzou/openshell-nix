@@ -1,6 +1,6 @@
 # Package outputs
 
-`nix/packages/default.nix` assembles the flake packages and accepts `{ pkgs }` with an optional `tofunix` input.
+`nix/packages/default.nix` assembles the flake packages and accepts `{ pkgs }` with an optional `tofunix` input. NixOS module defaults use the same package set for OpenShell binaries.
 
 ## Platform support
 

@@ -33,7 +33,7 @@
         };
     in
     {
-      nixosModules.openshell = import ./modules/openshell.nix;
+      nixosModules.openshell = import ./nix/modules/openshell.nix { inherit tofunix; };
       nixosModules.default = self.nixosModules.openshell;
 
       packages = forSystems ({ pkgs, ... }: packageSet pkgs);
