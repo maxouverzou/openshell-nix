@@ -212,7 +212,7 @@ and API/inference registrations over mTLS. It verifies secret rotation, missing
 secret recovery, and retained state on attempted workspace removal. A separate
 sandbox smoke check confirms that a declared workload starts and that removal
 preserves its workspace.
-See the
+See [the validation notes](nix/TESTING.md) for coverage and limits. See the
 [identity and migration guide](nix/IDENTITY.md) before renaming declarations or
 moving persistent state.
 

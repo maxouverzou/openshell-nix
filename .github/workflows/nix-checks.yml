@@ -1,0 +1,65 @@
+name: Nix checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'package.nix'
+      - 'nix/**'
+      - 'vm-runtime-bundle.nix'
+      - 'patches/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'package.nix'
+      - 'nix/**'
+      - 'vm-runtime-bundle.nix'
+      - 'patches/**'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fast-checks:
+    name: Schema, generation, and package checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+      - name: Run fast checks
+        run: |
+          nix build --no-link -L \
+            .#checks.x86_64-linux.openshell-module-options \
+            .#checks.x86_64-linux.openshell-apply-runner \
+            .#checks.x86_64-linux.terraform-provider-openshell \
+            .#checks.x86_64-linux.openshell-provider-options \
+            .#checks.x86_64-linux.openshell-provider-options-freshness \
+            .#checks.x86_64-linux.release-compatibility \
+            .#checks.x86_64-linux.package-platform-support
+
+  kvm-integration:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    name: NixOS integration tests (KVM required)
+    # GitHub-hosted Ubuntu does not guarantee /dev/kvm access. This required
+    # repository runner label is an explicit capability contract, not a skip.
+    runs-on: [self-hosted, linux, x64, kvm]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: DeterminateSystems/nix-installer-action@21a544727d0c62386e78b4befe52d19ad12692e3 # v17
+      - name: Verify KVM capability
+        run: test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+      - name: Build and run NixOS VM integration checks
+        run: |
+          nix build --no-link -L \
+            .#checks.x86_64-linux.openshell-workspaces \
+            .#checks.x86_64-linux.openshell-workspaces-live \
+            .#checks.x86_64-linux.openshell-sandboxes-live
